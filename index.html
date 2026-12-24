@@ -244,7 +244,8 @@ async function recognizeLabel(){
   }
   if(!outputs.length)throw new Error('Пустой результат OCR');
   const combined=mergeOCRResults(outputs);
-  const preferredTitle=chooseProductName(outputs);\n  const found=applyOCRText(combined,preferredTitle),missing=[];
+  const preferredTitle=chooseProductName(outputs);
+  const found=applyOCRText(combined,preferredTitle),missing=[];
   if(!$('name').value.trim())missing.push('название продукта');
   if(!$('made').value)missing.push('дату изготовления');
   if(!$('expiry').value)missing.push('дату окончания срока');
