@@ -178,30 +178,60 @@ async function prepareOCRImages(file){
  }
  return crops;
 }
+function mergeOCRResults(outputs){
+ const collected=new Map();
+ for(const output of outputs){
+  for(const line of ocrLines(output.data)){
+   const key=line.text.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9+:.\/-]/gi,'');
+   if(key.length<2)continue;
+   const current=collected.get(key);
+   if(!current)collected.set(key,{text:line.text,confidence:line.confidence||0,votes:1});
+   else{current.votes++;if((line.confidence||0)>current.confidence){current.text=line.text;current.confidence=line.confidence||0}}
+  }
+ }
+ const merged=[...collected.values()].filter(x=>x.votes>=2||x.confidence>=35);
+ merged.sort((a,b)=>b.votes-a.votes||b.confidence-a.confidence);
+ return {text:merged.map(x=>x.text).join('\n'),lines:merged.map(x=>({text:x.text,confidence:Math.max(x.confidence,x.votes>=2?60:0)}))};
+}
 async function recognizeLabel(){
  if(!selectedPhoto){$('ocrStatus').textContent='Сначала сфотографируйте этикетку или выберите фото.';return}
  if(!window.Tesseract){$('ocrStatus').textContent='Не удалось загрузить OCR-модуль. Проверьте интернет.';return}
- $('recognizeBtn').disabled=true;let worker=null;$('ocrStatus').textContent='Улучшаю снимок и проверяю читаемость маркировки…';
+ $('recognizeBtn').disabled=true;let worker=null;$('ocrStatus').textContent='Улучшаю снимок и читаю этикетку несколькими способами…';
  try{
   const images=await prepareOCRImages(selectedPhoto);
   worker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{
-   if(m.status==='recognizing text')$('ocrStatus').textContent='Распознавание: '+Math.round((m.progress||0)*100)+'%';
+   if(m.status==='recognizing text')$('ocrStatus').textContent='Распознавание варианта: '+Math.round((m.progress||0)*100)+'%';
    else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю языковой пакет…';
   }});
   const outputs=[];
   for(let i=0;i<images.length;i++){
    await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':'11'});
-   const result=await worker.recognize(images[i]);if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
-   $('ocrStatus').textContent='Проверено вариантов фото: '+(i+1)+' из '+images.length;
+   const result=await worker.recognize(images[i]);
+   if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
+   $('ocrStatus').textContent='Обработано вариантов снимка: '+(i+1)+' из '+images.length;
   }
-  if(!outputs.length)throw new Error('Пустой результат OCR');outputs.sort((a,b)=>b.score-a.score);
-  const best=outputs[0].data,found=applyOCRText(best),missing=[];
-  if(!$('name').value.trim())missing.push('название продукта');if(!$('made').value)missing.push('дату изготовления');if(!$('expiry').value)missing.push('дату окончания срока');
-  const filled=[];if(found.name)filled.push('название');if(found.made)filled.push('дату изготовления');if(found.expiry)filled.push('годен до');if(found.temp)filled.push('температуру');if(found.madeTime||found.expiryTime)filled.push('время');if(found.shelf)filled.push('срок хранения');
-  $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+(missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+'Все значения обязательно сверьте с этикеткой.';
-  console.log('MARS OCR selected text:',best.text);
- }catch(err){$('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';console.error('MARS OCR error:',err)}
- finally{if(worker){try{await worker.terminate()}catch(e){console.warn(e)}}$('recognizeBtn').disabled=false}
+  if(!outputs.length)throw new Error('Пустой результат OCR');
+  const combined=mergeOCRResults(outputs);
+  const found=applyOCRText(combined),missing=[];
+  if(!$('name').value.trim())missing.push('название продукта');
+  if(!$('made').value)missing.push('дату изготовления');
+  if(!$('expiry').value)missing.push('дату окончания срока');
+  const filled=[];
+  if(found.name)filled.push('название');if(found.made)filled.push('дату изготовления');
+  if(found.expiry)filled.push('годен до');if(found.temp)filled.push('температуру');
+  if(found.madeTime||found.expiryTime)filled.push('время');if(found.shelf)filled.push('срок хранения');
+  const repeated=combined.lines.filter(x=>x.votes>=2).length;
+  $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+
+   (missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+
+   'Совпавших строк в вариантах: '+repeated+'. Обязательно сверьте каждое значение с оригинальной этикеткой.';
+  console.log('MARS OCR combined text:',combined.text,'Variants:',outputs.length);
+ }catch(err){
+  $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';
+  console.error('MARS OCR error:',err);
+ }finally{
+  if(worker){try{await worker.terminate()}catch(e){console.warn(e)}}
+  $('recognizeBtn').disabled=false;
+ }
 }
 let qrStream=null,qrFrame=0,qrDetector=null,qrCanvas=null,qrContext=null;
 async function scanQR(){
@@ -227,7 +257,7 @@ async function scanQR(){
  }catch(err){$('qrMessage').textContent='Камера недоступна: '+(err.message||'проверьте разрешение браузера')+'. Можно внести код вручную.';stopQR(false)}
 }
 function stopQR(hide=true){if(qrFrame)cancelAnimationFrame(qrFrame);qrFrame=0;if(qrStream){qrStream.getTracks().forEach(t=>t.stop());qrStream=null}const v=$('video');if(v)v.srcObject=null;if(hide)$('qrPanel').classList.add('hidden')}
-if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=9').catch(()=>{}))}
+if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=10').catch(()=>{}))}
 render();
 </script>
 </body></html>
