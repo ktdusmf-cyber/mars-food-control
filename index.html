@@ -165,7 +165,22 @@ function extractProductNameFromLines(lines){
  candidates.sort((a,b)=>score(b)-score(a));
  return candidates[0].text;
 }
-function applyOCRText(data){
+function chooseProductName(outputs){
+ const choices=[];
+ for(const output of outputs){
+  const title=extractProductNameFromLines(ocrLines(output.data));
+  if(!title)continue;
+  const text=title.toLowerCase().replace(/ё/g,'е');
+  const words=(text.match(/[а-я]+/g)||[]);
+  const foodWords=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i.test(text);
+  const confidence=Math.min(95,output.data.confidence||0);
+  const score=confidence*.55+Math.min(words.length,8)*3+(foodWords?18:0)+(title.length>=12?5:0)-(title.length>75?12:0);
+  choices.push({title,score});
+ }
+ choices.sort((a,b)=>b.score-a.score);
+ return choices[0]?.title||'';
+}
+function applyOCRText(data,preferredTitle){
  const lines=ocrLines(data),dates=classifyDateLines(lines);
  if(dates.made&&!$('made').value)$('made').value=dates.made.iso;
  if(dates.expiry&&!$('expiry').value)$('expiry').value=dates.expiry.iso;
@@ -173,7 +188,7 @@ function applyOCRText(data){
  if(dates.expiry&&dates.expiry.time&&!$('expiryTime').value)$('expiryTime').value=dates.expiry.time;
  const temp=extractTemperatureFromLines(lines);if(temp&&!$('temp').value)$('temp').value=temp;
  const shelf=extractShelfLifeFromLines(lines);if(shelf&&!$('shelfLife').value)$('shelfLife').value=shelf;
- const title=extractProductNameFromLines(lines);if(title&&!$('name').value.trim())$('name').value=title;
+ const title=preferredTitle||extractProductNameFromLines(lines);if(title&&!$('name').value.trim())$('name').value=title;
  return {made:!!dates.made,expiry:!!dates.expiry,temp:!!temp,name:!!$('name').value.trim(),madeTime:!!(dates.made&&dates.made.time),expiryTime:!!(dates.expiry&&dates.expiry.time),shelf:!!shelf};
 }
 function scoreOCRResult(data){
@@ -229,7 +244,7 @@ async function recognizeLabel(){
   }
   if(!outputs.length)throw new Error('Пустой результат OCR');
   const combined=mergeOCRResults(outputs);
-  const found=applyOCRText(combined),missing=[];
+  const preferredTitle=chooseProductName(outputs);\n  const found=applyOCRText(combined,preferredTitle),missing=[];
   if(!$('name').value.trim())missing.push('название продукта');
   if(!$('made').value)missing.push('дату изготовления');
   if(!$('expiry').value)missing.push('дату окончания срока');
