@@ -60,6 +60,11 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
   <div><label>Годен до *</label><input id="expiry" type="date"></div>
   <div><label>Количество *</label><input id="qty" placeholder="Например, 5 упаковок"></div>
   <div><label>Температура хранения</label><input id="temp" placeholder="+2…+6 °C"></div>
+  <div><label>Время изготовления</label><input id="madeTime" type="time"></div>
+  <div><label>Время окончания срока</label><input id="expiryTime" type="time"></div>
+  <div><label>Срок хранения</label><input id="shelfLife" placeholder="Например, 72 часа"></div>
+  <div><label>Упаковка</label><input id="packaging" placeholder="Например, газовая среда"></div>
+  <div class="wide"><label>QR / штрихкод (номер или текст)</label><input id="codeValue" placeholder="Можно вставить результат сканирования"></div>
   <div class="wide" style="display:flex;gap:8px"><button onclick="saveProduct()">Сохранить</button><button class="secondary" onclick="hideForm()">Отмена</button></div>
  </div>
  <div class="note">Распознавание выполняется в браузере с бесплатным OCR-модулем. Для первой загрузки модуля и языковых данных нужен интернет. Проверяйте все распознанные значения по оригинальной этикетке: приложение не подтверждает безопасность продукта.</div>
@@ -79,12 +84,12 @@ function persist(){localStorage.setItem('mars_food_items',JSON.stringify(items))
 function render(){
  let rank={expired:0,soon:1,normal:2},sorted=[...items].sort((a,b)=>rank[state(a).key]-rank[state(b).key]||state(a).days-state(b).days);
  $('expiredCount').textContent=items.filter(x=>state(x).key==='expired').length;$('soonCount').textContent=items.filter(x=>state(x).key==='soon').length;$('normalCount').textContent=items.filter(x=>state(x).key==='normal').length;
- $('list').innerHTML='';[['expired','🔴 Просроченная продукция'],['soon','🟡 Скоро истекает'],['normal','🟢 В норме']].forEach(([key,title])=>{let arr=sorted.filter(x=>state(x).key===key);if(!arr.length)return;let h=document.createElement('div');h.className='group-title';h.textContent=title;$('list').appendChild(h);arr.forEach(x=>{let s=state(x),c=document.createElement('article');c.className='product';c.innerHTML='<div><h3></h3><p></p><p></p></div><span class="pill '+s.cls+'">'+s.label+'</span><div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="ghost" data-del>Списать / удалить</button></div>';c.querySelector('h3').textContent=x.name;c.querySelectorAll('p')[0].textContent='Количество: '+x.qty;c.querySelectorAll('p')[1].textContent='Годен до: '+x.expiry+(x.temp?' · '+x.temp:'');c.querySelector('[data-del]').onclick=()=>{if(confirm('Убрать продукт из списка?')){items=items.filter(y=>y.id!==x.id);persist()}};$('list').appendChild(c)})});
+ $('list').innerHTML='';[['expired','🔴 Просроченная продукция'],['soon','🟡 Скоро истекает'],['normal','🟢 В норме']].forEach(([key,title])=>{let arr=sorted.filter(x=>state(x).key===key);if(!arr.length)return;let h=document.createElement('div');h.className='group-title';h.textContent=title;$('list').appendChild(h);arr.forEach(x=>{let s=state(x),c=document.createElement('article');c.className='product';c.innerHTML='<div><h3></h3><p></p><p></p></div><span class="pill '+s.cls+'">'+s.label+'</span><div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="ghost" data-del>Списать / удалить</button></div>';c.querySelector('h3').textContent=x.name;c.querySelectorAll('p')[0].textContent='Количество: '+x.qty;c.querySelectorAll('p')[1].textContent='Годен до: '+x.expiry+(x.expiryTime?' '+x.expiryTime:'')+(x.temp?' · '+x.temp:'')+(x.codeValue?' · Код: '+x.codeValue:'');c.querySelector('[data-del]').onclick=()=>{if(confirm('Убрать продукт из списка?')){items=items.filter(y=>y.id!==x.id);persist()}};$('list').appendChild(c)})});
  if(!items.length)$('list').innerHTML='<div class="panel" style="text-align:center;color:#6b7b74">Пока продуктов нет. Добавьте первый продукт.</div>';
 }
 function showForm(){$('formPanel').classList.remove('hidden')}
 function hideForm(){$('formPanel').classList.add('hidden')}
-function saveProduct(){let name=$('name').value.trim(),expiry=$('expiry').value,qty=$('qty').value.trim();if(!name||!expiry||!qty){alert('Заполните название, срок годности и количество.');return}items.push({id:String(Date.now()),name,expiry,qty,temp:$('temp').value,made:$('made').value});persist();['name','expiry','qty','temp','made','photoCamera','photoGallery'].forEach(id=>$(id).value='');$('preview').classList.add('hidden');hideForm()}
+function saveProduct(){let name=$('name').value.trim(),expiry=$('expiry').value,qty=$('qty').value.trim();if(!name||!expiry||!qty){alert('Заполните название, срок годности и количество.');return}items.push({id:String(Date.now()),name,expiry,qty,temp:$('temp').value,made:$('made').value,madeTime:$('madeTime').value,expiryTime:$('expiryTime').value,shelfLife:$('shelfLife').value,packaging:$('packaging').value,codeValue:$('codeValue').value});persist();['name','expiry','qty','temp','made','madeTime','expiryTime','shelfLife','packaging','codeValue','photoCamera','photoGallery'].forEach(id=>$(id).value='');$('preview').classList.add('hidden');hideForm()}
 let selectedPhoto=null;
 function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;selectedPhoto=f;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('recognizeBtn').disabled=false;$('ocrStatus').textContent='Фото добавлено. Нажмите «Распознать текст на фото».'};r.readAsDataURL(f)}
 $('photoCamera').addEventListener('change',showSelectedPhoto);
@@ -133,10 +138,10 @@ function extractDateNear(text,patterns){
  return '';
 }
 function extractTemperature(text){
- const t=normalizeOCRText(text).replace(/,/g,'.');
+ const t=normalizeOCRText(text).replace(/,/g,'.').replace(/[Сс]/g,'C');
  const patterns=[
-  /(?:от\s*)?([+-]?\d{1,2}(?:\.\d)?)\s*(?:°\s*[cс]?|град(?:усов)?\.?)?\s*(?:до|[-…—])\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*[cс]?/i,
-  /([+-]?\d{1,2})\s*°\s*[cс]?\s*(?:до|[-…—])\s*([+-]?\d{1,2})\s*°?\s*[cс]?/i
+  /(?:от\s*)?([+-]?\d{1,2}(?:\.\d)?)\s*°?\s*C?\s*(?:до|[-…—])\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*C/i,
+  /(?:от\s*)?([+-]?\d{1,2}(?:\.\d)?)\s*(?:до|[-…—])\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*C/i
  ];
  for(const re of patterns){
   const m=t.match(re);
@@ -144,50 +149,87 @@ function extractTemperature(text){
  }
  return '';
 }
+function extractTimeNear(text,patterns){
+ const lines=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i].toLowerCase().replace(/ё/g,'е');
+  if(patterns.some(p=>p.test(line))){
+   for(let j=i;j<Math.min(lines.length,i+3);j++){
+    const m=normalizeOCRText(lines[j]).match(/\b([01]?\d|2[0-3])[:.][0-5]\d\b/);
+    if(m)return m[0].replace('.',':').padStart(5,'0');
+   }
+  }
+ }
+ return '';
+}
+function extractShelfLife(text){
+ const t=normalizeOCRText(text).toLowerCase().replace(/ё/g,'е');
+ const m=t.match(/(?:срок\s+годности|годен\s+в\s+течени[ие]|хранени[ея])[^.\n]{0,35}?(\d{1,3})\s*(час(?:а|ов)?|ч\b|сут(?:ки|ок)?|дн(?:я|ей)?)/i)
+   ||t.match(/\b(\d{1,3})\s*(час(?:а|ов)?|ч\b|сут(?:ки|ок)?|дн(?:я|ей)?)\b/i);
+ if(!m)return '';
+ const unit=/^(?:ч|час)/i.test(m[2])?'часов':(/^(?:сут|дн)/i.test(m[2])?'суток':'');
+ return m[1]+' '+unit;
+}
+function extractPackaging(text){
+ const t=String(text||'').toLowerCase().replace(/ё/g,'е');
+ if(/газомодифицир|модифицирова[нн]ой?\s+сред/i.test(t))return 'Газомодифицированная среда';
+ if(/вакуумн/i.test(t))return 'Вакуумная упаковка';
+ if(/защитн\w*\s+сред/i.test(t))return 'Защитная среда';
+ return '';
+}
 function extractProductName(text){
  const excluded=/(изготов|произвед|выработ|упаков|годен|годн до|употреб|использовать|реализовать|хранен|температур|срок годности|масса нетто|масса брутто|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|ту\b|техническ|дата|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/i;
- const lines=String(text||'').split(/\r?\n/)
-  .map(x=>x.replace(/\s+/g,' ').trim())
-  .filter(x=>x.length>=5);
- const candidates=lines.filter(x=>/[а-яё]{3,}/i.test(x)&&!excluded.test(x)&&x.length<=100);
+ const lines=String(text||'').split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const candidates=[];
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i].replace(/^[^А-Яа-яЁё]+/,'').trim();
+  if(line.length<5||line.length>100||!/[а-яё]{3,}/i.test(line)||excluded.test(line))continue;
+  let name=line;
+  // Product names often wrap onto the next short line (e.g. "миксом" / "риса").
+  const next=(lines[i+1]||'').trim();
+  if(next.length>=3&&next.length<=35&&/[а-яё]{3,}/i.test(next)&&!excluded.test(next)&&!/\d/.test(next)){
+   name+=' '+next;
+  }
+  candidates.push(name);
+ }
  candidates.sort((a,b)=>b.length-a.length);
  return candidates[0]||'';
 }
+function extractGS1Code(text){
+ const raw=String(text||'').replace(/\s+/g,'').trim();
+ const m=raw.match(/\(01\)(\d{14})(?:\(21\)([^()]+))?(?:\(93\)([^()]+))?/);
+ if(m)return 'GTIN '+m[1]+(m[2]?' · Серия '+m[2]:'')+(m[3]?' · Код '+m[3]:'');
+ return '';
+}
 function applyOCRText(text){
- const made=extractDateNear(text,[
-  /изготовлен/,/дата\s*изг/,/произведен/,/дата\s*произв/,
-  /выработан/,/дата\s*выраб/,/дата\s*упаков/,/упакован/
- ]);
- const expiry=extractDateNear(text,[
-  /годен\s*до/,/годн\s*до/,/употребить\s*до/,
-  /использовать\s*до/,/реализовать\s*до/,
-  /срок\s*годности/,/дата\s*оконч/,/годен/
- ]);
- const all=[...String(text||'').matchAll(/\b(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})\b/g)]
-  .map(x=>toISODate(x[0])).filter(Boolean);
+ const madePatterns=[/изготовлен/,/дата\s*изг/,/произведен/,/дата\s*произв/,/выработан/,/дата\s*выраб/,/дата\s*упаков/,/упакован/];
+ const expiryPatterns=[/годен\s*до/,/годн\s*до/,/употребить\s*до/,/использовать\s*до/,/реализовать\s*до/,/срок\s*годности/,/дата\s*оконч/,/годен/];
+ const made=extractDateNear(text,madePatterns);
+ const expiry=extractDateNear(text,expiryPatterns);
+ const all=[...String(text||'').matchAll(/\b(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})\b/g)].map(x=>toISODate(x[0])).filter(Boolean);
  let madeDate=made,expiryDate=expiry;
- // Use date order only as a fallback; never overwrite manually entered fields.
  if(!madeDate&&all.length>=2)madeDate=all[0];
  if(!expiryDate&&all.length>=2)expiryDate=all[all.length-1];
- // Reject impossible chronology rather than silently filling a questionable date.
- if(madeDate&&expiryDate&&madeDate>expiryDate){
-  if(!made)madeDate='';
-  else if(!expiry)expiryDate='';
- }
+ if(madeDate&&expiryDate&&madeDate>expiryDate){if(!made)madeDate='';else if(!expiry)expiryDate='';}
  if(madeDate&&!$('made').value)$('made').value=madeDate;
  if(expiryDate&&!$('expiry').value)$('expiry').value=expiryDate;
+ const madeTime=extractTimeNear(text,madePatterns);
+ const expiryTime=extractTimeNear(text,expiryPatterns);
+ if(madeTime&&!$('madeTime').value)$('madeTime').value=madeTime;
+ if(expiryTime&&!$('expiryTime').value)$('expiryTime').value=expiryTime;
  const temp=extractTemperature(text);
  if(temp&&!$('temp').value)$('temp').value=temp;
+ const shelf=extractShelfLife(text);
+ if(shelf&&!$('shelfLife').value)$('shelfLife').value=shelf;
+ const packaging=extractPackaging(text);
+ if(packaging&&!$('packaging').value)$('packaging').value=packaging;
+ const code=extractGS1Code(text);
+ if(code&&!$('codeValue').value)$('codeValue').value=code;
  if(!$('name').value.trim()){
   const name=extractProductName(text);
   if(name)$('name').value=name;
  }
- return {
-  made:!!$('made').value,
-  expiry:!!$('expiry').value,
-  temp:!!$('temp').value,
-  name:!!$('name').value.trim()
- };
+ return {made:!!$('made').value,expiry:!!$('expiry').value,temp:!!$('temp').value,name:!!$('name').value.trim(),madeTime:!!$('madeTime').value,expiryTime:!!$('expiryTime').value,shelf:!!$('shelfLife').value,packaging:!!$('packaging').value,code:!!$('codeValue').value};
 }
 async function prepareOCRImage(file){
  const image=await createImageBitmap(file);
@@ -221,17 +263,25 @@ async function recognizeLabel(){
     else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю русский языковой пакет…';
    }
   });
+  await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
   const result=await worker.recognize(prepared);
-  const found=applyOCRText(result.data.text||'');
+  await worker.setParameters({ tessedit_pageseg_mode: '11' });
+  const alternate=await worker.recognize(prepared);
+  const combinedText=[result.data.text||'',alternate.data.text||''].join('\n');
+  const found=applyOCRText(combinedText);
   const parts=[];
   if(found.name)parts.push('название');
   if(found.made)parts.push('дата изготовления');
   if(found.expiry)parts.push('срок годности');
   if(found.temp)parts.push('температура');
+  if(found.madeTime||found.expiryTime)parts.push('время');
+  if(found.shelf)parts.push('срок хранения');
+  if(found.packaging)parts.push('тип упаковки');
+  if(found.code)parts.push('код GS1');
   $('ocrStatus').textContent=parts.length
    ?'Предварительно распознано: '+parts.join(', ')+'. Обязательно сверьте каждое поле с этикеткой. Количество заполните вручную.'
    :'Текст получен, но нужные данные не распознаны уверенно. Введите их вручную и сверьте с этикеткой.';
-  if(result.data.text)console.log('MARS OCR text:',result.data.text);
+  if(combinedText)console.log('MARS OCR text:',combinedText);
  }catch(err){
   $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупнее, ровно, без бликов и при хорошем освещении.';
   console.error(err);
