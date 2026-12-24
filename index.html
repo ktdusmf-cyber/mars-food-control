@@ -144,55 +144,45 @@ function extractShelfLifeFromLines(lines){
 }
 function normalizeProductTitle(value){
  let s=String(value||'').replace(/\\s+/g,' ').replace(/[|]+/g,' ').trim();
- s=s.replace(/^[^А-Яа-яЁё]+/,'').replace(/[^А-Яа-яЁё0-9%.,+() -]+$/g,'').trim();
- const low=s.toLowerCase().replace(/ё/g,'е');
- if(/молок/.test(low)) return 'Молоко';
- if(/кофе/.test(low)&&!/молок/.test(low)){
-  const pct=low.match(/10\\s*%|1\\s*0\\s*%/);
-  return 'Сливки для кофе'+(/порцион/.test(low)?' порционные':'')+(pct?' 10%':'');
- }
- if(/закуск/.test(low)&&/ростбиф/.test(low)&&/сливоч/.test(low)){
-  return 'Закуска с ростбифом и сливочным соусом';
- }
- if(/филе/.test(low)&&/грил/.test(low)){
-  let suffix='';
-  if(/core|соте|cote/.test(low)&&/перц/.test(low))suffix=' с соте из перца';
-  if(/рис/.test(low))suffix+=' и миксом риса';
-  return 'Куриное филе гриль'+suffix;
- }
- return s;
+ s=s.replace(/^[^А-Яа-яЁё]+/,'').replace(/[^А-Яа-яЁёA-Za-z0-9%.,+() -]+$/g,'').trim();
+ return s.replace(/\\s+/g,' ');
 }
 function extractProductNameFromLines(lines){
  const excluded=/(изготов|произвед|выработ|упаков|годен|годн\\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\\d{2}|\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4})/i;
- const food=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
+ const food=/(курин|филе|гриль|соте|перец|рис|микс|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
  const candidates=[];
- for(const entry of lines){
-  const raw=String(entry.text||'').replace(/\\s+/g,' ').trim();
-  if(raw.length<4||raw.length>100||excluded.test(raw))continue;
-  const title=normalizeProductTitle(raw);
-  if(!title||!/[а-яё]{3,}/i.test(title)||!food.test(title))continue;
-  const words=(title.match(/[а-яё]+/gi)||[]).length;
-  const confidence=Math.max(0,Number(entry.confidence)||0);
-  const score=confidence*.55+Math.min(words,8)*3+(title.length>=10?8:0)-(raw.length>65?12:0);
-  candidates.push({title,score});
+ for(let i=0;i<lines.length;i++){
+  for(let size=1;size<=3&&i+size<=lines.length;size++){
+   const group=lines.slice(i,i+size),raw=group.map(x=>String(x.text||'').trim()).filter(Boolean).join(' ').replace(/\\s+/g,' ').trim();
+   if(raw.length<4||raw.length>115||excluded.test(raw))continue;
+   const title=normalizeProductTitle(raw),low=title.toLowerCase().replace(/ё/g,'е');
+   if(!/[а-яё]{3,}/i.test(title)||!food.test(title))continue;
+   const tokens=low.match(/[а-яёa-z0-9%]+/gi)||[];
+   const foodHits=tokens.filter(t=>food.test(t)).length;
+   const confidence=group.reduce((sum,x)=>sum+(Number(x.confidence)||0),0)/group.length;
+   const useful=tokens.filter(t=>t.length>=3).length;
+   const score=confidence*.45+foodHits*13+Math.min(useful,10)*3+(title.length>=14?7:0)-(raw.length>85?10:0);
+   candidates.push({title,score,confidence,foodHits,lines:size});
+  }
  }
  candidates.sort((a,b)=>b.score-a.score);
  return candidates[0]?.title||'';
 }
 function chooseProductName(outputs){
- const choices=[];
+ const candidates=[];
  for(const output of outputs){
-  const title=extractProductNameFromLines(ocrLines(output.data));
+  const lines=ocrLines(output.data);
+  const title=extractProductNameFromLines(lines);
   if(!title)continue;
-  const text=title.toLowerCase().replace(/ё/g,'е');
-  const words=(text.match(/[а-я]+/g)||[]);
-  const foodWords=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i.test(text);
-  const confidence=Math.min(95,output.data.confidence||0);
-  const score=confidence*.55+Math.min(words.length,8)*3+(foodWords?18:0)+(title.length>=12?5:0)-(title.length>75?12:0);
-  choices.push({title,score});
+  const low=title.toLowerCase().replace(/ё/g,'е');
+  const tokens=low.match(/[а-яёa-z0-9%]+/gi)||[];
+  const food=/(курин|филе|гриль|соте|перец|рис|микс|закуск|ростбиф|сливоч|соус|молок|безлактоз|сливк|кофе)/i;
+  const hits=tokens.filter(t=>food.test(t)).length;
+  const confidence=Math.min(100,Number(output.data.confidence)||0);
+  candidates.push({title,score:confidence*.25+hits*16+Math.min(tokens.length,10)*3+(title.length>=18?8:0)});
  }
- choices.sort((a,b)=>b.score-a.score);
- return choices[0]?.title||'';
+ candidates.sort((a,b)=>b.score-a.score);
+ return candidates[0]?.title||'';
 }
 function applyOCRText(data,preferredTitle){
  const lines=ocrLines(data),dates=classifyDateLines(lines);
