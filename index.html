@@ -143,10 +143,27 @@ function extractShelfLifeFromLines(lines){
  const unique=[...new Set(hits)];return unique.length===1?unique[0]:'';
 }
 function extractProductNameFromLines(lines){
- const excluded=/(изготов|произвед|выработ|упаков|годен|годн\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\d{2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/i;
+ const excluded=/(изготов|произвед|выработ|упаков|годен|годн\\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\\d{2}|\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4})/i;
  const food=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
- const candidates=lines.filter(x=>x.confidence>=55&&x.text.length>=5&&x.text.length<=90&&!excluded.test(x.text)&&food.test(x.text)&&/[а-яё]{3,}/i.test(x.text));
- if(!candidates.length)return '';candidates.sort((a,b)=>b.confidence-a.confidence);return candidates[0].text.replace(/^[^А-Яа-яЁё]+/,'').trim();
+ const clean=s=>String(s||'').replace(/^[^А-Яа-яЁё]+/,'').replace(/[•·|]+/g,' ').replace(/\\s+/g,' ').trim();
+ const pool=[];
+ lines.forEach((entry,i)=>{
+  const one=clean(entry.text);
+  if(one.length>=4&&one.length<=100)pool.push({text:one,confidence:entry.confidence||0});
+  if(i<lines.length-1){
+   const next=clean(lines[i+1].text),joined=clean(one+' '+next);
+   if(next.length>=2&&joined.length<=110)pool.push({text:joined,confidence:Math.min(entry.confidence||0,lines[i+1].confidence||0)+8});
+  }
+ });
+ const candidates=pool.filter(x=>x.text.length>=5&&x.text.length<=110&&!excluded.test(x.text)&&food.test(x.text)&&/[а-яё]{3,}/i.test(x.text));
+ if(!candidates.length)return '';
+ const score=x=>{
+  const words=(x.text.match(/[а-яё]+/gi)||[]).length;
+  const hits=(x.text.match(/курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай/gi)||[]).length;
+  return Math.min(x.confidence,95)*0.35+Math.min(words,9)*2+Math.min(hits,5)*8+(x.text.length>=12?5:0);
+ };
+ candidates.sort((a,b)=>score(b)-score(a));
+ return candidates[0].text;
 }
 function applyOCRText(data){
  const lines=ocrLines(data),dates=classifyDateLines(lines);
