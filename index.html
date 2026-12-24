@@ -258,9 +258,10 @@ async function recognizeLabel(){
   if(found.expiry)filled.push('годен до');if(found.temp)filled.push('температуру');
   if(found.madeTime||found.expiryTime)filled.push('время');if(found.shelf)filled.push('срок хранения');
   const repeated=combined.lines.filter(x=>x.votes>=2).length;
+  const rawOCR=outputs.map((x,i)=>'Вариант '+(i+1)+': '+String(x.data.text||'').trim()).join(' | ').replace(/\s+/g,' ').slice(0,420);
   $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+
    (missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+
-   'Совпавших строк в вариантах: '+repeated+'. Обязательно сверьте каждое значение с оригинальной этикеткой.';
+   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Обязательно сверьте каждое значение с оригинальной этикеткой.';
   console.log('MARS OCR combined text:',combined.text,'Variants:',outputs.length);
  }catch(err){
   $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';
