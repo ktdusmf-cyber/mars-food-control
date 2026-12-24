@@ -89,13 +89,157 @@ let selectedPhoto=null;
 function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;selectedPhoto=f;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('recognizeBtn').disabled=false;$('ocrStatus').textContent='Фото добавлено. Нажмите «Распознать текст на фото».'};r.readAsDataURL(f)}
 $('photoCamera').addEventListener('change',showSelectedPhoto);
 $('photoGallery').addEventListener('change',showSelectedPhoto);
-function toISODate(raw){let m=raw.match(/(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{2,4})/);if(!m)return null;let y=Number(m[3]);if(y<100)y+=y>=70?1900:2000;let d=String(Number(m[1])).padStart(2,'0'),mo=String(Number(m[2])).padStart(2,'0');if(Number(m[1])>31||Number(m[2])>12)return null;return `${y}-${mo}-${d}`}
-function extractDateNear(text,words){let low=text.toLowerCase();for(const word of words){let at=low.indexOf(word);if(at>=0){let part=text.slice(at,Math.min(text.length,at+130));let m=part.match(/\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4}/);if(m){let d=toISODate(m[0]);if(d)return d}}}return ''}
-function applyOCRText(text){let made=extractDateNear(text,['изготовлено','дата изготовления','дата произв','произведено','изг.']);let expiry=extractDateNear(text,['годен до','употребить до','использовать до','срок годности','годно до']);let all=[...text.matchAll(/\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4}/g)].map(x=>toISODate(x[0])).filter(Boolean);if(!made&&all.length>=2)made=all[0];if(!expiry&&all.length>=2)expiry=all[all.length-1];if(made&&!$('made').value)$('made').value=made;if(expiry&&!$('expiry').value)$('expiry').value=expiry;
- let temp=text.match(/([+-]?\d{1,2})\s*°?\s*(?:C|С)?\s*(?:до|[-–—…]{1,3})\s*([+-]?\d{1,2})\s*°?\s*(?:C|С)?/i);if(temp&&!$('temp').value)$('temp').value=`${temp[1]}…${temp[2]} °C`;
- if(!$('name').value.trim()){let lines=text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x.length>3);let candidate=lines.find(x=>!/(изготов|годен|употреб|хранен|температур|срок годности|штрих|\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4})/i.test(x)&&/[а-яё]{3}/i.test(x));if(candidate)$('name').value=candidate.slice(0,90)}
- return {made:!!made,expiry:!!expiry,temp:!!temp};}
-async function recognizeLabel(){if(!selectedPhoto){$('ocrStatus').textContent='Сначала сфотографируйте этикетку или выберите фото.';return}if(!window.Tesseract){$('ocrStatus').textContent='Не удалось загрузить бесплатный OCR-модуль. Проверьте интернет и обновите страницу.';return}$('recognizeBtn').disabled=true;$('ocrStatus').textContent='Распознаю текст… При первой загрузке русский языковой пакет может скачиваться дольше.';try{const worker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{if(m.status==='recognizing text')$('ocrStatus').textContent=`Распознавание: ${Math.round((m.progress||0)*100)}%`}});const result=await worker.recognize(selectedPhoto);await worker.terminate();const found=applyOCRText(result.data.text||'');let parts=[];if(found.made)parts.push('дата изготовления');if(found.expiry)parts.push('срок годности');if(found.temp)parts.push('температура');$('ocrStatus').textContent=parts.length?'Распознано: '+parts.join(', ')+'. Проверьте и при необходимости исправьте поля. Количество заполните вручную.':'Текст получен, но даты и температура не распознаны уверенно. Введите их вручную и сверьте с этикеткой.';if(result.data.text)console.log('MARS OCR text:',result.data.text)}catch(err){$('ocrStatus').textContent='Не удалось распознать фото. Попробуйте снять этикетку крупнее, ровно и при хорошем освещении.';console.error(err)}finally{$('recognizeBtn').disabled=false}}
+function normalizeOCRText(value){
+ return String(value||'')
+  .replace(/[‐‑‒–—]/g,'-')
+  .replace(/[Оо]/g,'0')
+  .replace(/[І|]/g,'1')
+  .replace(/\u00a0/g,' ');
+}
+function toISODate(raw){
+ if(!raw)return null;
+ const s=normalizeOCRText(raw).trim();
+ let m=s.match(/\b(20\d{2})[.\/-](\d{1,2})[.\/-](\d{1,2})\b/);
+ let y,d,mo;
+ if(m){y=+m[1];mo=+m[2];d=+m[3]}
+ else{
+  m=s.match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})\b/);
+  if(!m)return null;
+  d=+m[1];mo=+m[2];y=+m[3];
+  if(y<100)y+=y>=70?1900:2000;
+ }
+ if(y<2000||y>2100||mo<1||mo>12||d<1||d>31)return null;
+ const dt=new Date(Date.UTC(y,mo-1,d));
+ if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return null;
+ return String(y)+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function findDateOnLine(line){
+ const normalized=normalizeOCRText(line);
+ const matches=[...normalized.matchAll(/\b(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})\b/g)];
+ for(const m of matches){const date=toISODate(m[0]);if(date)return date}
+ return '';
+}
+function extractDateNear(text,patterns){
+ const lines=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i].toLowerCase().replace(/ё/g,'е');
+  if(patterns.some(p=>p.test(line))){
+   for(let j=i;j<Math.min(lines.length,i+3);j++){
+    const d=findDateOnLine(lines[j]);
+    if(d)return d;
+   }
+  }
+ }
+ return '';
+}
+function extractTemperature(text){
+ const t=normalizeOCRText(text).replace(/,/g,'.');
+ const patterns=[
+  /(?:от\s*)?([+-]?\d{1,2}(?:\.\d)?)\s*(?:°\s*[cс]?|град(?:усов)?\.?)?\s*(?:до|[-…—])\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*[cс]?/i,
+  /([+-]?\d{1,2})\s*°\s*[cс]?\s*(?:до|[-…—])\s*([+-]?\d{1,2})\s*°?\s*[cс]?/i
+ ];
+ for(const re of patterns){
+  const m=t.match(re);
+  if(m)return m[1]+'…'+m[2]+' °C';
+ }
+ return '';
+}
+function extractProductName(text){
+ const excluded=/(изготов|произвед|выработ|упаков|годен|годн до|употреб|использовать|реализовать|хранен|температур|срок годности|масса нетто|масса брутто|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|ту\b|техническ|дата|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/i;
+ const lines=String(text||'').split(/\r?\n/)
+  .map(x=>x.replace(/\s+/g,' ').trim())
+  .filter(x=>x.length>=5);
+ const candidates=lines.filter(x=>/[а-яё]{3,}/i.test(x)&&!excluded.test(x)&&x.length<=100);
+ candidates.sort((a,b)=>b.length-a.length);
+ return candidates[0]||'';
+}
+function applyOCRText(text){
+ const made=extractDateNear(text,[
+  /изготовлен/,/дата\s*изг/,/произведен/,/дата\s*произв/,
+  /выработан/,/дата\s*выраб/,/дата\s*упаков/,/упакован/
+ ]);
+ const expiry=extractDateNear(text,[
+  /годен\s*до/,/годн\s*до/,/употребить\s*до/,
+  /использовать\s*до/,/реализовать\s*до/,
+  /срок\s*годности/,/дата\s*оконч/,/годен/
+ ]);
+ const all=[...String(text||'').matchAll(/\b(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})\b/g)]
+  .map(x=>toISODate(x[0])).filter(Boolean);
+ let madeDate=made,expiryDate=expiry;
+ // Use date order only as a fallback; never overwrite manually entered fields.
+ if(!madeDate&&all.length>=2)madeDate=all[0];
+ if(!expiryDate&&all.length>=2)expiryDate=all[all.length-1];
+ // Reject impossible chronology rather than silently filling a questionable date.
+ if(madeDate&&expiryDate&&madeDate>expiryDate){
+  if(!made)madeDate='';
+  else if(!expiry)expiryDate='';
+ }
+ if(madeDate&&!$('made').value)$('made').value=madeDate;
+ if(expiryDate&&!$('expiry').value)$('expiry').value=expiryDate;
+ const temp=extractTemperature(text);
+ if(temp&&!$('temp').value)$('temp').value=temp;
+ if(!$('name').value.trim()){
+  const name=extractProductName(text);
+  if(name)$('name').value=name;
+ }
+ return {
+  made:!!$('made').value,
+  expiry:!!$('expiry').value,
+  temp:!!$('temp').value,
+  name:!!$('name').value.trim()
+ };
+}
+async function prepareOCRImage(file){
+ const image=await createImageBitmap(file);
+ const scale=Math.min(2.5,2000/Math.max(image.width,image.height));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(image.width*scale));
+ canvas.height=Math.max(1,Math.round(image.height*scale));
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+ for(let i=0;i<data.data.length;i+=4){
+  const gray=0.299*data.data[i]+0.587*data.data[i+1]+0.114*data.data[i+2];
+  const contrast=Math.max(0,Math.min(255,(gray-128)*1.35+128));
+  data.data[i]=data.data[i+1]=data.data[i+2]=contrast;
+ }
+ ctx.putImageData(data,0,0);
+ image.close();
+ return canvas;
+}
+async function recognizeLabel(){
+ if(!selectedPhoto){$('ocrStatus').textContent='Сначала сфотографируйте этикетку или выберите фото.';return}
+ if(!window.Tesseract){$('ocrStatus').textContent='Не удалось загрузить OCR-модуль. Проверьте интернет и обновите страницу.';return}
+ $('recognizeBtn').disabled=true;
+ let worker=null;
+ $('ocrStatus').textContent='Подготавливаю фото и распознаю текст… При первой загрузке русский языковой пакет может скачиваться дольше.';
+ try{
+  const prepared=await prepareOCRImage(selectedPhoto);
+  worker=await Tesseract.createWorker('rus+eng',1,{
+   logger:m=>{
+    if(m.status==='recognizing text')$('ocrStatus').textContent='Распознавание: '+Math.round((m.progress||0)*100)+'%';
+    else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю русский языковой пакет…';
+   }
+  });
+  const result=await worker.recognize(prepared);
+  const found=applyOCRText(result.data.text||'');
+  const parts=[];
+  if(found.name)parts.push('название');
+  if(found.made)parts.push('дата изготовления');
+  if(found.expiry)parts.push('срок годности');
+  if(found.temp)parts.push('температура');
+  $('ocrStatus').textContent=parts.length
+   ?'Предварительно распознано: '+parts.join(', ')+'. Обязательно сверьте каждое поле с этикеткой. Количество заполните вручную.'
+   :'Текст получен, но нужные данные не распознаны уверенно. Введите их вручную и сверьте с этикеткой.';
+  if(result.data.text)console.log('MARS OCR text:',result.data.text);
+ }catch(err){
+  $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупнее, ровно, без бликов и при хорошем освещении.';
+  console.error(err);
+ }finally{
+  if(worker){try{await worker.terminate()}catch(e){console.warn(e)}}
+  $('recognizeBtn').disabled=false;
+ }
+}
 function scanQR(){$('qrPanel').classList.remove('hidden');$('qrMessage').textContent='Сканер QR пока не подключён в этой базовой сборке.'}
 function stopQR(){$('qrPanel').classList.add('hidden')}
 if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
