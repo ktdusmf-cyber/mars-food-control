@@ -143,25 +143,26 @@ function extractShelfLifeFromLines(lines){
  const unique=[...new Set(hits)];return unique.length===1?unique[0]:'';
 }
 function normalizeProductTitle(value){
- let s=String(value||'').replace(/\\s+/g,' ').replace(/[|]+/g,' ').trim();
+ let s=String(value||'').replace(/\s+/g,' ').replace(/[|]+/g,' ').trim();
  s=s.replace(/^[^А-Яа-яЁё]+/,'').replace(/[^А-Яа-яЁёA-Za-z0-9%.,+() -]+$/g,'').trim();
- return s.replace(/\\s+/g,' ');
+ return s.replace(/\s+/g,' ');
 }
 function extractProductNameFromLines(lines){
- const excluded=/(изготов|произвед|выработ|упаков|годен|годн\\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\\d{2}|\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4})/i;
+ const excluded=/(изготов|произвед|выработ|упаков|годен|годн\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\d{2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/i;
  const food=/(курин|филе|гриль|соте|перец|рис|микс|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
  const candidates=[];
  for(let i=0;i<lines.length;i++){
   for(let size=1;size<=3&&i+size<=lines.length;size++){
-   const group=lines.slice(i,i+size),raw=group.map(x=>String(x.text||'').trim()).filter(Boolean).join(' ').replace(/\\s+/g,' ').trim();
+   const group=lines.slice(i,i+size),raw=group.map(x=>String(x.text||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
    if(raw.length<4||raw.length>115||excluded.test(raw))continue;
-   const title=normalizeProductTitle(raw),low=title.toLowerCase().replace(/ё/g,'е');
+   const cleaned=raw.replace(/[^\p{Script=Cyrillic}0-9%.,+() -]/gu,' ').replace(/\s+/g,' ').trim();
+   const title=normalizeProductTitle(cleaned),low=title.toLowerCase().replace(/ё/g,'е');
    if(!/[а-яё]{3,}/i.test(title)||!food.test(title))continue;
-   const tokens=low.match(/[а-яёa-z0-9%]+/gi)||[];
+   const tokens=low.match(/[а-яё]{2,}|[0-9]+%?/gi)||[];
    const foodHits=tokens.filter(t=>food.test(t)).length;
    const confidence=group.reduce((sum,x)=>sum+(Number(x.confidence)||0),0)/group.length;
    const useful=tokens.filter(t=>t.length>=3).length;
-   const score=confidence*.45+foodHits*13+Math.min(useful,10)*3+(title.length>=14?7:0)-(raw.length>85?10:0);
+   const score=confidence*.25+foodHits*18+Math.min(useful,10)*3+(title.length>=14?7:0)-(raw.length>85?10:0);
    candidates.push({title,score,confidence,foodHits,lines:size});
   }
  }
@@ -174,12 +175,11 @@ function chooseProductName(outputs){
   const lines=ocrLines(output.data);
   const title=extractProductNameFromLines(lines);
   if(!title)continue;
-  const low=title.toLowerCase().replace(/ё/g,'е');
-  const tokens=low.match(/[а-яёa-z0-9%]+/gi)||[];
+  const tokens=title.toLowerCase().match(/[а-яё]{2,}|[0-9]+%?/gi)||[];
   const food=/(курин|филе|гриль|соте|перец|рис|микс|закуск|ростбиф|сливоч|соус|молок|безлактоз|сливк|кофе)/i;
   const hits=tokens.filter(t=>food.test(t)).length;
   const confidence=Math.min(100,Number(output.data.confidence)||0);
-  candidates.push({title,score:confidence*.25+hits*16+Math.min(tokens.length,10)*3+(title.length>=18?8:0)});
+  candidates.push({title,score:confidence*.15+hits*20+Math.min(tokens.length,10)*4+(title.length>=18?8:0)});
  }
  candidates.sort((a,b)=>b.score-a.score);
  return candidates[0]?.title||'';
