@@ -111,22 +111,44 @@ function toISODate(raw){
 function linesOf(text){return normalizeOCRText(text).split(/\n+/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean)}
 function extractDateNear(text,patterns){
  const lines=linesOf(text);
+ const dateToken=String.raw`(20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})`;
+ // Сначала ищем дату рядом с конкретной подписью на всей OCR-расшифровке:
+ // Tesseract может разнести «Годен до» и дату по разным строкам.
+ const flat=lines.join(' ').replace(/\s+/g,' ');
+ for(const pattern of patterns){
+  const re=new RegExp(pattern.source+String.raw`[^0-9]{0,70}`+dateToken,'i');
+  const m=flat.match(re);
+  if(m){const d=toISODate(m[1]);if(d)return d}
+ }
+ // Резервный поиск по соседним строкам, но только после найденной подписи.
  for(let i=0;i<lines.length;i++){
   const key=lines[i].toLowerCase().replace(/ё/g,'е');
   if(patterns.some(p=>p.test(key))){
-   for(let j=i;j<Math.min(lines.length,i+4);j++){const m=dateOCRFix(lines[j]).match(/(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/);if(m){const d=toISODate(m[0]);if(d)return d}}
+   for(let j=i;j<Math.min(lines.length,i+5);j++){
+    const m=dateOCRFix(lines[j]).match(new RegExp(dateToken));
+    if(m){const d=toISODate(m[0]);if(d)return d}
+   }
   }
  }
- // Labels and values are sometimes merged into one OCR line.
- const flat=lines.join(' ');
- for(const pattern of patterns){const re=new RegExp(pattern.source+'[^0-9]{0,30}(20\\d{2}[.\\/-]\\d{1,2}[.\\/-]\\d{1,2}|\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4})','i');const m=flat.match(re);if(m){const d=toISODate(m[1]);if(d)return d}}
  return '';
 }
 function extractTimeNear(text,patterns){
  const lines=linesOf(text);
+ const flat=lines.join(' ').replace(/\s+/g,' ');
+ for(const pattern of patterns){
+  // Время берём только из фрагмента после соответствующей подписи.
+  const re=new RegExp(pattern.source+String.raw`[^0-9]{0,90}(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})?[^0-9]{0,18}([01]?\d|2[0-3])[:.]([0-5]\d)`,'i');
+  const m=flat.match(re);
+  if(m)return String(m[1]).padStart(2,'0')+':'+m[2];
+ }
  for(let i=0;i<lines.length;i++){
   const key=lines[i].toLowerCase().replace(/ё/g,'е');
-  if(patterns.some(p=>p.test(key))){for(let j=i;j<Math.min(lines.length,i+4);j++){const m=lines[j].match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);if(m)return String(m[1]).padStart(2,'0')+':'+m[2]}}
+  if(patterns.some(p=>p.test(key))){
+   for(let j=i;j<Math.min(lines.length,i+5);j++){
+    const m=lines[j].match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+    if(m)return String(m[1]).padStart(2,'0')+':'+m[2];
+   }
+  }
  }
  return '';
 }
