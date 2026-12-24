@@ -147,12 +147,18 @@ function normalizeProductTitle(value){
  s=s.replace(/^[^А-Яа-яЁё]+/,'').replace(/[^А-Яа-яЁё0-9%.,+() -]+$/g,'').trim();
  const low=s.toLowerCase().replace(/ё/g,'е');
  if(/молок/.test(low)) return 'Молоко';
- if(/кофе/.test(low)&&/порцион/.test(low)){
+ if(/кофе/.test(low)&&!/молок/.test(low)){
   const pct=low.match(/10\\s*%|1\\s*0\\s*%/);
-  return 'Сливки для кофе порционные'+(pct?' 10%':'');
+  return 'Сливки для кофе'+(/порцион/.test(low)?' порционные':'')+(pct?' 10%':'');
  }
  if(/закуск/.test(low)&&/ростбиф/.test(low)&&/сливоч/.test(low)){
   return 'Закуска с ростбифом и сливочным соусом';
+ }
+ if(/филе/.test(low)&&/грил/.test(low)){
+  let suffix='';
+  if(/core|соте|cote/.test(low)&&/перц/.test(low))suffix=' с соте из перца';
+  if(/рис/.test(low))suffix+=' и миксом риса';
+  return 'Куриное филе гриль'+suffix;
  }
  return s;
 }
