@@ -96,163 +96,111 @@ function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;selectedPhoto
 $('photoCamera').addEventListener('change',showSelectedPhoto);
 $('photoGallery').addEventListener('change',showSelectedPhoto);
 function normalizeOCRText(value){
- return String(value||'').replace(/[‐‑‒–—]/g,'-').replace(/\u00a0/g,' ').replace(/\r/g,'\n').replace(/[：]/g,':');
+ return String(value||'').replace(/[‐‑‒–—]/g,'-').replace(/\u00a0/g,' ').replace(/[：]/g,':').replace(/\r/g,'\n');
 }
-function dateOCRFix(value){
- return String(value||'').replace(/[ОоQ]/g,'0').replace(/[Зз]/g,'3').replace(/[Бб]/g,'6').replace(/(?<=\d)[Il|](?=\d)/g,'1').replace(/(?<=\d)[Ss](?=\d)/g,'5');
-}
+function cleanOCRLine(value){return String(value||'').replace(/[|]/g,'I').replace(/\s+/g,' ').trim()}
+function validISODate(y,m,d){const dt=new Date(Date.UTC(y,m-1,d));return y>=2020&&y<=2100&&dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d}
 function toISODate(raw){
- if(!raw)return null;
- const s=dateOCRFix(raw).trim(); let m=s.match(/\b(20\d{2})[.\/-](\d{1,2})[.\/-](\d{1,2})\b/); let y,d,mo;
- if(m){y=+m[1];mo=+m[2];d=+m[3]} else {m=s.match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})\b/);if(!m)return null;d=+m[1];mo=+m[2];y=+m[3];if(y<100)y+=y>=70?1900:2000}
- if(y<2000||y>2100||mo<1||mo>12||d<1||d>31)return null;
- const dt=new Date(Date.UTC(y,mo-1,d)); if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return null;
- return String(y)+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+ if(!raw)return '';const s=String(raw).replace(/[ОоQ]/g,'0').replace(/[Зз]/g,'3').replace(/[Бб]/g,'6').trim();
+ let m=s.match(/\b(20\d{2})[.\/-](\d{1,2})[.\/-](\d{1,2})\b/),y,d,mo;
+ if(m){y=+m[1];mo=+m[2];d=+m[3]}else{m=s.match(/\b(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})\b/);if(!m)return '';d=+m[1];mo=+m[2];y=+m[3];if(y<100)y+=y>=70?1900:2000}
+ if(!validISODate(y,mo,d))return '';return String(y)+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 }
-function linesOf(text){return normalizeOCRText(text).split(/\n+/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean)}
-function dateRecords(text){
- const flat=dateOCRFix(normalizeOCRText(text)).replace(/[Оо]/g,'0').replace(/\s+/g,' ');
- const re=/(20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/g;
- const out=[];let m;
- while((m=re.exec(flat))!==null){const iso=toISODate(m[0]);if(!iso)continue;const after=flat.slice(m.index+m[0].length,m.index+m[0].length+24);const before=flat.slice(Math.max(0,m.index-12),m.index);const tm=(after.match(/^\s*(?:в\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)/)||before.match(/([01]?\d|2[0-3])[:.]([0-5]\d)\s*$/));out.push({iso,pos:m.index,time:tm?String(tm[1]).padStart(2,'0')+':'+tm[2]:''})}
- return out;
+function linesOf(text){return normalizeOCRText(text).split(/\n+/).map(cleanOCRLine).filter(Boolean)}
+function ocrLines(data){
+ if(data&&Array.isArray(data.lines)&&data.lines.length)return data.lines.map(x=>({text:cleanOCRLine(x.text),confidence:Number(x.confidence)||0})).filter(x=>x.text);
+ return linesOf(data&&data.text||'').map(text=>({text,confidence:0}));
 }
-function findKeywordDate(text,patterns,records){
- const flat=normalizeOCRText(text).toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');let best=null;
- for(const pattern of patterns){let m;const re=new RegExp(pattern.source,'gi');while((m=re.exec(flat))!==null){for(const rec of records){const distance=rec.pos-m.index;if(distance>=-12&&distance<150&&(!best||Math.abs(distance)<Math.abs(best.distance)))best={rec,distance}}}}
- return best?best.rec:null;
+function lineDate(line){
+ const fixed=String(line||'').replace(/[Оо]/g,'0').replace(/[Зз]/g,'3').replace(/[Бб]/g,'6');
+ const m=fixed.match(/(20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/);if(!m)return null;
+ const iso=toISODate(m[1]);if(!iso)return null;const time=fixed.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+ return {iso,time:time?String(time[1]).padStart(2,'0')+':'+time[2]:''};
 }
-function findKeywordTime(text,patterns,records){
- const rec=findKeywordDate(text,patterns,records);return rec&&rec.time?rec.time:'';
+function uniqueDateRecord(list){const values=[...new Map(list.map(x=>[x.iso+' '+x.time,x])).values()];return values.length===1?values[0]:null}
+function classifyDateLines(lines){
+ const made=[],expiry=[],madeRx=/(изготовлен|произведен|выработан|дата\s*изг|дата\s*произв|упакован|дата\s*упак)/i,expiryRx=/(годен\s*до|годн\s*до|употребить\s*до|использовать\s*до|реализовать\s*до|срок\s*годности|дата\s*оконч)/i;
+ lines.forEach((entry,i)=>{const near=[entry,lines[i+1],lines[i-1]].filter(Boolean);
+  if(madeRx.test(entry.text))for(const c of near){const d=lineDate(c.text);if(d){made.push({...d,confidence:Math.max(entry.confidence,c.confidence)});break}}
+  if(expiryRx.test(entry.text))for(const c of near){const d=lineDate(c.text);if(d){expiry.push({...d,confidence:Math.max(entry.confidence,c.confidence)});break}}
+ });
+ return {made:uniqueDateRecord(made),expiry:uniqueDateRecord(expiry)};
 }
-function extractDateNear(text,patterns){const records=dateRecords(text);const rec=findKeywordDate(text,patterns,records);return rec?rec.iso:''}
-function extractTimeNear(text,patterns){const records=dateRecords(text);return findKeywordTime(text,patterns,records)}
-function extractTemperature(text){
- const lines=linesOf(normalizeOCRText(text).toLowerCase().replace(/ё/g,'е').replace(/[−–—]/g,'-'));
- const found=[];
- for(const raw of lines){
-  const line=raw.replace(/\bминус\b/g,'-').replace(/\bплюс\b/g,'+').replace(/[º°]/g,'°');
-  if(!/(температур|не\s*выше|не\s*ниже|не\s*более|не\s*менее)/i.test(line))continue;
-  if(/\d{1,2}[.\/]\d{1,2}[.\/]\d{2,4}|\b\d{1,2}:\d{2}\b/.test(line))continue;
+function extractTemperatureFromLines(lines){
+ const matches=[];
+ for(const entry of lines){const line=entry.text.toLowerCase().replace(/ё/g,'е').replace(/\bминус\b/g,'-').replace(/\bплюс\b/g,'+').replace(/[−–—]/g,'-');
+  if(!/(температур|хранить|хранени|не\s*выше|не\s*ниже|не\s*более|не\s*менее)/i.test(line)||/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}/.test(line))continue;
   let m=line.match(/(?:от\s*)?([+-]?\s*\d{1,2}(?:[.,]\d)?)\s*°?\s*(?:c|с)?\s*(?:до|\.{2,3}|…|-)\s*([+-]?\s*\d{1,2}(?:[.,]\d)?)\s*°?\s*[cс]?/i);
-  if(m){found.push(m[1].replace(/\s/g,'').replace(',','.')+'…'+m[2].replace(/\s/g,'').replace(',','.')+' °C');continue;}
+  if(m){matches.push(m[1].replace(/\s/g,'').replace(',','.')+'…'+m[2].replace(/\s/g,'').replace(',','.')+' °C');continue}
   m=line.match(/(не\s*выше|не\s*более|не\s*ниже|не\s*менее)\s*(?:температуры\s*)?(?:хранения\s*)?([+-]?\s*\d{1,2}(?:[.,]\d)?)/i);
-  if(m){let n=m[2].replace(/\s/g,'').replace(',','.');if(!/^[+-]/.test(n))continue;found.push(m[1].replace(/\s+/g,' ')+' '+n+' °C');}
+  if(m){let n=m[2].replace(/\s/g,'').replace(',','.');if(!/^[+-]/.test(n))n='+'+n;matches.push(m[1].replace(/\s+/g,' ')+' '+n+' °C')}
  }
- const unique=[...new Set(found)];return unique.length===1?unique[0]:'';
+ const unique=[...new Set(matches)];return unique.length===1?unique[0]:'';
 }
-function extractShelfLife(text){
- const t=normalizeOCRText(text).toLowerCase().replace(/ё/g,'е').replace(/[.,](?=\s*(?:час|ч\b|сут|дн))/g,' ');
- const re=/(?:срок\s*(?:годности|хранения)|хранени[ея]|годен\s*в\s*течени[ие])[^\n]{0,55}?(\d{1,3})\s*(час(?:а|ов)?|ч\b|сут(?:ки|ок)?|дн(?:я|ей)?)/i;
- let m=t.match(re);
- if(!m)m=t.match(/\b(\d{1,3})\s*(час(?:а|ов)?|ч\b|сут(?:ки|ок)?|дн(?:я|ей)?)\b/i);
- if(!m)return '';
- const n=Number(m[1]); if(!n||n>999)return '';
- const unit=/^(?:ч|час)/i.test(m[2])?'часов':'суток';
- return n+' '+unit;
+function extractShelfLifeFromLines(lines){
+ const rx=/(?:срок\s*(?:годности|хранения)|хранени[ея]|годен\s*в\s*течени[ие])[^\n]{0,60}?(\d{1,3})\s*(час(?:а|ов)?|ч\b|сут(?:ки|ок)?|дн(?:я|ей)?)/i,hits=[];
+ for(const entry of lines){const m=entry.text.toLowerCase().replace(/ё/g,'е').match(rx);if(m)hits.push(Number(m[1])+' '+(/^(?:ч|час)/i.test(m[2])?'часов':'суток'))}
+ const unique=[...new Set(hits)];return unique.length===1?unique[0]:'';
 }
-function extractPackaging(text){const t=String(text||'').toLowerCase().replace(/ё/g,'е');if(/газомодифицир|модифицирова[нн]ой?\s+сред/i.test(t))return 'Газомодифицированная среда';if(/вакуумн/i.test(t))return 'Вакуумная упаковка';if(/защитн\w*\s+сред/i.test(t))return 'Защитная среда';return ''}
-function extractProductName(text){
- const excluded=/(изготов|произвед|выработ|упаков|годен|годн\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|ту\b|техническ|дата|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/i;
- const foodWords=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
- const lines=linesOf(text), candidates=[];
- for(let i=0;i<Math.min(lines.length,5);i++){
-  let line=lines[i].replace(/^[^А-Яа-яЁё]+/,'').replace(/\s+/g,' ').trim();
-  if(line.length<8||line.length>110||!/[а-яё]{3,}/i.test(line)||excluded.test(line))continue;
-  const words=line.split(/\s+/).filter(w=>/[а-яё]{3,}/i.test(w));
-  if(words.length<2||!foodWords.test(line))continue;
-  candidates.push(line);
- }
- return candidates[0]||'';
+function extractProductNameFromLines(lines){
+ const excluded=/(изготов|произвед|выработ|упаков|годен|годн\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\d{2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/i;
+ const food=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
+ const candidates=lines.filter(x=>x.confidence>=55&&x.text.length>=5&&x.text.length<=90&&!excluded.test(x.text)&&food.test(x.text)&&/[а-яё]{3,}/i.test(x.text));
+ if(!candidates.length)return '';candidates.sort((a,b)=>b.confidence-a.confidence);return candidates[0].text.replace(/^[^А-Яа-яЁё]+/,'').trim();
 }
-function extractGS1Code(text){const raw=String(text||'').replace(/\s+/g,'').trim();const m=raw.match(/\(01\)(\d{14})(?:\(21\)([^()]+))?(?:\(93\)([^()]+))?/);if(m)return 'GTIN '+m[1]+(m[2]?' · Серия '+m[2]:'')+(m[3]?' · Код '+m[3]:'');return ''}
-function applyOCRText(text){
- const madePatterns=[/изготовлен/,/изготовлено/,/дата\s*изг/,/произведен/,/произведено/,/выработан/,/дата\s*упаков/,/упакован/];
- const expiryPatterns=[/годен\s*до/,/годн\s*до/,/употребить\s*до/,/использовать\s*до/,/реализовать\s*до/,/срок\s*годности/,/дата\s*оконч/];
- const records=dateRecords(text);
- let madeRec=findKeywordDate(text,madePatterns,records), expiryRec=findKeywordDate(text,expiryPatterns,records);
- // Если OCR потерял подпись «Годен до», допускаем автоматическую привязку только
- // когда распознана подпись изготовления и на этикетке есть ровно две разные даты.
- if(!expiryRec && madeRec && records.length>=2){
-  const unique=[...new Map(records.map(r=>[r.iso,r])).values()].sort((a,b)=>a.iso.localeCompare(b.iso));
-  const later=unique.find(r=>r.iso>madeRec.iso); if(later)expiryRec=later;
- }
- if(!madeRec && expiryRec && records.length>=2){
-  const earlier=[...records].filter(r=>r.iso<expiryRec.iso).sort((a,b)=>b.iso.localeCompare(a.iso))[0];if(earlier)madeRec=earlier;
- }
- const made=madeRec?madeRec.iso:'', expiry=expiryRec?expiryRec.iso:'';
- if(made&&!$('made').value)$('made').value=made;
- if(expiry&&!$('expiry').value)$('expiry').value=expiry;
- const madeTime=(madeRec&&madeRec.time)||extractTimeNear(text,madePatterns), expiryTime=(expiryRec&&expiryRec.time)||extractTimeNear(text,expiryPatterns);
- if(madeTime&&!$('madeTime').value)$('madeTime').value=madeTime;
- if(expiryTime&&!$('expiryTime').value)$('expiryTime').value=expiryTime;
- const temp=extractTemperature(text);if(temp&&!$('temp').value)$('temp').value=temp;
- const shelf=extractShelfLife(text);if(shelf&&!$('shelfLife').value)$('shelfLife').value=shelf;
- const packaging=extractPackaging(text);if(packaging&&!$('packaging').value)$('packaging').value=packaging;
- const code=extractGS1Code(text);if(code&&!$('codeValue').value)$('codeValue').value=code;
- // Название подставляется отдельно только из лучшего OCR-прохода, не из склейки шумных результатов.
- return {made:!!$('made').value,expiry:!!$('expiry').value,temp:!!$('temp').value,name:!!$('name').value.trim(),madeTime:!!$('madeTime').value,expiryTime:!!$('expiryTime').value,shelf:!!$('shelfLife').value,packaging:!!$('packaging').value,code:!!$('codeValue').value};
+function applyOCRText(data){
+ const lines=ocrLines(data),dates=classifyDateLines(lines);
+ if(dates.made&&!$('made').value)$('made').value=dates.made.iso;
+ if(dates.expiry&&!$('expiry').value)$('expiry').value=dates.expiry.iso;
+ if(dates.made&&dates.made.time&&!$('madeTime').value)$('madeTime').value=dates.made.time;
+ if(dates.expiry&&dates.expiry.time&&!$('expiryTime').value)$('expiryTime').value=dates.expiry.time;
+ const temp=extractTemperatureFromLines(lines);if(temp&&!$('temp').value)$('temp').value=temp;
+ const shelf=extractShelfLifeFromLines(lines);if(shelf&&!$('shelfLife').value)$('shelfLife').value=shelf;
+ const title=extractProductNameFromLines(lines);if(title&&!$('name').value.trim())$('name').value=title;
+ return {made:!!dates.made,expiry:!!dates.expiry,temp:!!temp,name:!!$('name').value.trim(),madeTime:!!(dates.made&&dates.made.time),expiryTime:!!(dates.expiry&&dates.expiry.time),shelf:!!shelf};
+}
+function scoreOCRResult(data){
+ const lines=ocrLines(data),nonempty=lines.filter(x=>x.text.length>2),avg=nonempty.length?nonempty.reduce((s,x)=>s+x.confidence,0)/nonempty.length:0;
+ const title=extractProductNameFromLines(lines),labels=lines.filter(x=>/(изготовлен|годен\s*до|срок\s*годности|температур|хранени)/i.test(x.text)).length,dates=lines.filter(x=>lineDate(x.text)).length;
+ return avg+Math.min(labels,3)*5+Math.min(dates,2)*4+(title?8:0);
 }
 async function prepareOCRImages(file){
- const image=await createImageBitmap(file);
- const scale=Math.min(3.5,3000/Math.max(image.width,image.height));
+ const image=await createImageBitmap(file),scale=Math.min(3,2600/Math.max(image.width,image.height));
  const base=document.createElement('canvas');base.width=Math.max(1,Math.round(image.width*scale));base.height=Math.max(1,Math.round(image.height*scale));
  const ctx=base.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,base.width,base.height);image.close();
  const enhanced=document.createElement('canvas');enhanced.width=base.width;enhanced.height=base.height;
- const ec=enhanced.getContext('2d',{willReadFrequently:true});ec.filter='grayscale(1) contrast(1.7) brightness(1.08)';ec.drawImage(base,0,0);ec.filter='none';
- const threshold=document.createElement('canvas');threshold.width=base.width;threshold.height=base.height;
- const tc=threshold.getContext('2d',{willReadFrequently:true});tc.drawImage(enhanced,0,0);const pixels=tc.getImageData(0,0,threshold.width,threshold.height);let total=0;
- for(let i=0;i<pixels.data.length;i+=4)total+=pixels.data[i];const mean=total/(pixels.data.length/4);const cut=Math.max(105,Math.min(190,mean*.88));
- for(let i=0;i<pixels.data.length;i+=4){const v=pixels.data[i]>cut?255:0;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;}tc.putImageData(pixels,0,0);
- // Упаковочная маркировка часто занимает лишь часть кадра. Читаем полный кадр и несколько крупных зон.
- const crops=[];const w=base.width,h=base.height;
- for(const [x,y,cw,ch] of [[.05,.05,.90,.55],[.05,.28,.90,.62],[.10,.10,.80,.80]]){
-  const sx=Math.round(w*x),sy=Math.round(h*y),sw=Math.max(1,Math.round(w*cw)),sh=Math.max(1,Math.round(h*ch));
-  const crop=document.createElement('canvas');crop.width=Math.min(3000,Math.round(sw*1.35));crop.height=Math.min(3000,Math.round(sh*1.35));
+ const ec=enhanced.getContext('2d',{willReadFrequently:true});ec.filter='grayscale(1) contrast(1.45) brightness(1.08)';ec.drawImage(base,0,0);ec.filter='none';
+ const w=base.width,h=base.height,crops=[base,enhanced];
+ for(const [x,y,cw,ch] of [[.03,.03,.94,.62],[.03,.22,.94,.72],[.08,.08,.84,.84]]){
+  const sx=Math.round(w*x),sy=Math.round(h*y),sw=Math.max(1,Math.round(w*cw)),sh=Math.max(1,Math.round(h*ch)),crop=document.createElement('canvas');
+  crop.width=Math.min(2800,Math.round(sw*1.35));crop.height=Math.min(2800,Math.round(sh*1.35));
   crop.getContext('2d').drawImage(enhanced,sx,sy,Math.min(sw,w-sx),Math.min(sh,h-sy),0,0,crop.width,crop.height);crops.push(crop);
  }
- return [base,enhanced,threshold,...crops];
-}
-function scoreOCRResult(data){
- const lines=(data&&data.lines)||[];
- const useful=lines.filter(x=>(x.text||'').trim());
- const confidence=useful.length?useful.reduce((a,x)=>a+(Number(x.confidence)||0),0)/useful.length:0;
- const text=(data&&data.text)||'';
- const title=extractProductName(text);
- const keywordHits=(/изготовлен|годен\s*до|срок\s*годности|температур|хранения/i.test(text)?1:0)+(/20\d{2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}/.test(text)?1:0);
- return confidence+(title?18:0)+keywordHits*5;
+ return crops;
 }
 async function recognizeLabel(){
  if(!selectedPhoto){$('ocrStatus').textContent='Сначала сфотографируйте этикетку или выберите фото.';return}
  if(!window.Tesseract){$('ocrStatus').textContent='Не удалось загрузить OCR-модуль. Проверьте интернет.';return}
- $('recognizeBtn').disabled=true;let worker=null;
- $('ocrStatus').textContent='Улучшаю снимок и сравниваю варианты распознавания…';
+ $('recognizeBtn').disabled=true;let worker=null;$('ocrStatus').textContent='Улучшаю снимок и проверяю читаемость маркировки…';
  try{
-  const images=await prepareOCRImages(selectedPhoto);worker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{
+  const images=await prepareOCRImages(selectedPhoto);
+  worker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{
    if(m.status==='recognizing text')$('ocrStatus').textContent='Распознавание: '+Math.round((m.progress||0)*100)+'%';
-   else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю русский языковой пакет…';
+   else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю языковой пакет…';
   }});
   const outputs=[];
   for(let i=0;i<images.length;i++){
-   for(const psm of (i<2?['6','11']:['11'])){
-    await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:psm});
-    const result=await worker.recognize(images[i]);if(result.data.text?.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
-   }
-   $('ocrStatus').textContent='Сравниваю участки этикетки: '+Math.round((i+1)/images.length*100)+'%';
+   await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':'11'});
+   const result=await worker.recognize(images[i]);if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
+   $('ocrStatus').textContent='Проверено вариантов фото: '+(i+1)+' из '+images.length;
   }
-  if(!outputs.length)throw new Error('Пустой результат OCR');
-  outputs.sort((a,b)=>b.score-a.score);const best=outputs[0];
-  // Даты и маркировочные поля ищем по совокупности проходов, название — только по лучшему читаемому проходу.
-  const allText=outputs.map(x=>x.data.text).join('\n');
-  const found=applyOCRText(allText);
-  const title=extractProductName(best.data.text);
-  if(title && !$('name').value.trim())$('name').value=title;
-  const hasName=!!$('name').value.trim();
-  const parts=[];if(hasName)parts.push('название');if(found.made)parts.push('дату изготовления');if(found.expiry)parts.push('срок годности');if(found.temp)parts.push('температуру');if(found.madeTime||found.expiryTime)parts.push('время');if(found.shelf)parts.push('срок хранения');if(found.packaging)parts.push('упаковку');if(found.code)parts.push('код GS1');
-  const missing=[];if(!hasName)missing.push('название продукта');if(!found.made)missing.push('дату изготовления');if(!found.expiry)missing.push('дату окончания срока');
-  $('ocrStatus').textContent=(parts.length?'Предварительно распознано: '+parts.join(', ')+'. ':'Текст распознан неуверенно. ')+(missing.length?'Не удалось надёжно определить '+missing.join(', ')+'. ':'')+'Сверьте каждое поле с этикеткой; количество укажите вручную.';
-  console.log('MARS OCR best text:',best.data.text);
- }catch(err){$('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупнее, ровно, без бликов и при хорошем освещении.';console.error(err)}
+  if(!outputs.length)throw new Error('Пустой результат OCR');outputs.sort((a,b)=>b.score-a.score);
+  const best=outputs[0].data,found=applyOCRText(best),missing=[];
+  if(!$('name').value.trim())missing.push('название продукта');if(!$('made').value)missing.push('дату изготовления');if(!$('expiry').value)missing.push('дату окончания срока');
+  const filled=[];if(found.name)filled.push('название');if(found.made)filled.push('дату изготовления');if(found.expiry)filled.push('годен до');if(found.temp)filled.push('температуру');if(found.madeTime||found.expiryTime)filled.push('время');if(found.shelf)filled.push('срок хранения');
+  $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+(missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+'Все значения обязательно сверьте с этикеткой.';
+  console.log('MARS OCR selected text:',best.text);
+ }catch(err){$('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';console.error('MARS OCR error:',err)}
  finally{if(worker){try{await worker.terminate()}catch(e){console.warn(e)}}$('recognizeBtn').disabled=false}
 }
 let qrStream=null,qrFrame=0,qrDetector=null,qrCanvas=null,qrContext=null;
