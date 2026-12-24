@@ -95,10 +95,10 @@ function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;selectedPhoto
 $('photoCamera').addEventListener('change',showSelectedPhoto);
 $('photoGallery').addEventListener('change',showSelectedPhoto);
 function normalizeOCRText(value){
- return String(value||'').replace(/[‐‑‒–—]/g,'-').replace(/\u00a0/g,' ').replace(/\r/g,'\n');
+ return String(value||'').replace(/[‐‑‒–—]/g,'-').replace(/\u00a0/g,' ').replace(/\r/g,'\n').replace(/[：]/g,':');
 }
 function dateOCRFix(value){
- return String(value||'').replace(/[Оо]/g,'0').replace(/[Зз]/g,'3').replace(/[І|]/g,'1').replace(/[Бб]/g,'6').replace(/[Сс]/g,'0');
+ return String(value||'').replace(/[Оо]/g,'0').replace(/[Зз]/g,'3').replace(/[І|]/g,'1').replace(/[Бб]/g,'6');
 }
 function toISODate(raw){
  if(!raw)return null;
@@ -109,49 +109,23 @@ function toISODate(raw){
  return String(y)+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 }
 function linesOf(text){return normalizeOCRText(text).split(/\n+/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean)}
-function extractDateNear(text,patterns){
- const lines=linesOf(text);
- const dateToken=String.raw`(20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})`;
- // Сначала ищем дату рядом с конкретной подписью на всей OCR-расшифровке:
- // Tesseract может разнести «Годен до» и дату по разным строкам.
- const flat=lines.join(' ').replace(/\s+/g,' ');
- for(const pattern of patterns){
-  const re=new RegExp(pattern.source+String.raw`[^0-9]{0,70}`+dateToken,'i');
-  const m=flat.match(re);
-  if(m){const d=toISODate(m[1]);if(d)return d}
- }
- // Резервный поиск по соседним строкам, но только после найденной подписи.
- for(let i=0;i<lines.length;i++){
-  const key=lines[i].toLowerCase().replace(/ё/g,'е');
-  if(patterns.some(p=>p.test(key))){
-   for(let j=i;j<Math.min(lines.length,i+5);j++){
-    const m=dateOCRFix(lines[j]).match(new RegExp(dateToken));
-    if(m){const d=toISODate(m[0]);if(d)return d}
-   }
-  }
- }
- return '';
+function dateRecords(text){
+ const flat=dateOCRFix(normalizeOCRText(text)).replace(/[Оо]/g,'0').replace(/\s+/g,' ');
+ const re=/(20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/g;
+ const out=[];let m;
+ while((m=re.exec(flat))!==null){const iso=toISODate(m[0]);if(!iso)continue;const after=flat.slice(m.index+m[0].length,m.index+m[0].length+24);const before=flat.slice(Math.max(0,m.index-12),m.index);const tm=(after.match(/^\s*(?:в\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)/)||before.match(/([01]?\d|2[0-3])[:.]([0-5]\d)\s*$/));out.push({iso,pos:m.index,time:tm?String(tm[1]).padStart(2,'0')+':'+tm[2]:''})}
+ return out;
 }
-function extractTimeNear(text,patterns){
- const lines=linesOf(text);
- const flat=lines.join(' ').replace(/\s+/g,' ');
- for(const pattern of patterns){
-  // Время берём только из фрагмента после соответствующей подписи.
-  const re=new RegExp(pattern.source+String.raw`[^0-9]{0,90}(?:20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})?[^0-9]{0,18}([01]?\d|2[0-3])[:.]([0-5]\d)`,'i');
-  const m=flat.match(re);
-  if(m)return String(m[1]).padStart(2,'0')+':'+m[2];
- }
- for(let i=0;i<lines.length;i++){
-  const key=lines[i].toLowerCase().replace(/ё/g,'е');
-  if(patterns.some(p=>p.test(key))){
-   for(let j=i;j<Math.min(lines.length,i+5);j++){
-    const m=lines[j].match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
-    if(m)return String(m[1]).padStart(2,'0')+':'+m[2];
-   }
-  }
- }
- return '';
+function findKeywordDate(text,patterns,records){
+ const flat=normalizeOCRText(text).toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');let best=null;
+ for(const pattern of patterns){let m;const re=new RegExp(pattern.source,'gi');while((m=re.exec(flat))!==null){for(const rec of records){const distance=rec.pos-m.index;if(distance>=-12&&distance<150&&(!best||Math.abs(distance)<Math.abs(best.distance)))best={rec,distance}}}}
+ return best?best.rec:null;
 }
+function findKeywordTime(text,patterns,records){
+ const rec=findKeywordDate(text,patterns,records);return rec&&rec.time?rec.time:'';
+}
+function extractDateNear(text,patterns){const records=dateRecords(text);const rec=findKeywordDate(text,patterns,records);return rec?rec.iso:''}
+function extractTimeNear(text,patterns){const records=dateRecords(text);return findKeywordTime(text,patterns,records)}
 function extractTemperature(text){
  const t=normalizeOCRText(text).replace(/,/g,'.').replace(/[Сс]/g,'C');
  const m=t.match(/(?:от\s*)?([+-]?\d{1,2}(?:\.\d)?)\s*°?\s*C?\s*(?:до|[-…—])\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*C/i);
@@ -184,11 +158,21 @@ function extractGS1Code(text){const raw=String(text||'').replace(/\s+/g,'').trim
 function applyOCRText(text){
  const madePatterns=[/изготовлен/,/изготовлено/,/дата\s*изг/,/произведен/,/произведено/,/выработан/,/дата\s*упаков/,/упакован/];
  const expiryPatterns=[/годен\s*до/,/годн\s*до/,/употребить\s*до/,/использовать\s*до/,/реализовать\s*до/,/срок\s*годности/,/дата\s*оконч/];
- const made=extractDateNear(text,madePatterns), expiry=extractDateNear(text,expiryPatterns);
- // Do not guess dates from their order: a wrong date can make unsafe stock appear valid.
+ const records=dateRecords(text);
+ let madeRec=findKeywordDate(text,madePatterns,records), expiryRec=findKeywordDate(text,expiryPatterns,records);
+ // Если OCR потерял подпись «Годен до», допускаем автоматическую привязку только
+ // когда распознана подпись изготовления и на этикетке есть ровно две разные даты.
+ if(!expiryRec && madeRec && records.length>=2){
+  const unique=[...new Map(records.map(r=>[r.iso,r])).values()].sort((a,b)=>a.iso.localeCompare(b.iso));
+  const later=unique.find(r=>r.iso>madeRec.iso); if(later)expiryRec=later;
+ }
+ if(!madeRec && expiryRec && records.length>=2){
+  const earlier=[...records].filter(r=>r.iso<expiryRec.iso).sort((a,b)=>b.iso.localeCompare(a.iso))[0];if(earlier)madeRec=earlier;
+ }
+ const made=madeRec?madeRec.iso:'', expiry=expiryRec?expiryRec.iso:'';
  if(made&&!$('made').value)$('made').value=made;
  if(expiry&&!$('expiry').value)$('expiry').value=expiry;
- const madeTime=extractTimeNear(text,madePatterns), expiryTime=extractTimeNear(text,expiryPatterns);
+ const madeTime=(madeRec&&madeRec.time)||extractTimeNear(text,madePatterns), expiryTime=(expiryRec&&expiryRec.time)||extractTimeNear(text,expiryPatterns);
  if(madeTime&&!$('madeTime').value)$('madeTime').value=madeTime;
  if(expiryTime&&!$('expiryTime').value)$('expiryTime').value=expiryTime;
  const temp=extractTemperature(text);if(temp&&!$('temp').value)$('temp').value=temp;
@@ -255,7 +239,7 @@ async function recognizeLabel(){
 }
 function scanQR(){$('qrPanel').classList.remove('hidden');$('qrMessage').textContent='Сканер QR пока не подключён в этой базовой сборке.'}
 function stopQR(){$('qrPanel').classList.add('hidden')}
-if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=5').catch(()=>{}))}
 render();
 </script>
 </body></html>

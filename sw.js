@@ -1,4 +1,4 @@
-const CACHE = 'mars-food-v4';
+const CACHE = 'mars-food-v5';
 const ASSETS = ['./manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', event => {
