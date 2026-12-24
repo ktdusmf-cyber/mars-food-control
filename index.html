@@ -185,7 +185,23 @@ async function prepareOCRImages(file){
  const mean=sum/(gray.data.length/4);const contrast=base.getContext('2d');contrast.putImageData(gray,0,0);
  const threshold=document.createElement('canvas');threshold.width=base.width;threshold.height=base.height;const tc=threshold.getContext('2d');tc.drawImage(base,0,0);const td=tc.getImageData(0,0,base.width,base.height);const cut=Math.max(105,Math.min(190,mean*.88));
  for(let i=0;i<td.data.length;i+=4){const v=td.data[i]>cut?255:0;td.data[i]=td.data[i+1]=td.data[i+2]=v}tc.putImageData(td,0,0);
- return [base,threshold];
+
+ // Дополнительные крупные фрагменты: этикетка часто занимает лишь небольшую часть снимка.
+ // Перекрывающиеся зоны помогают найти маркировку, даже если она расположена не по центру.
+ const crops=[];
+ const w=base.width,h=base.height;
+ const regions=[
+  [0.08,0.08,0.84,0.62], [0.08,0.30,0.84,0.62],
+  [0.08,0.08,0.62,0.84], [0.30,0.08,0.62,0.84],
+  [0.15,0.15,0.70,0.70]
+ ];
+ for(const [x,y,cw,ch] of regions){
+  const sx=Math.round(w*x),sy=Math.round(h*y),sw=Math.max(1,Math.round(w*cw)),sh=Math.max(1,Math.round(h*ch));
+  const crop=document.createElement('canvas');crop.width=Math.min(2600,sw*1.35);crop.height=Math.min(2600,sh*1.35);
+  crop.getContext('2d').drawImage(base,sx,sy,Math.min(sw,w-sx),Math.min(sh,h-sy),0,0,crop.width,crop.height);
+  crops.push(crop);
+ }
+ return [base,threshold,...crops];
 }
 async function recognizeLabel(){
  if(!selectedPhoto){$('ocrStatus').textContent='Сначала сфотографируйте этикетку или выберите фото.';return}
@@ -198,10 +214,14 @@ async function recognizeLabel(){
   await worker.setParameters({preserve_interword_spaces:'1'});
   const outputs=[];
   for(let i=0;i<images.length;i++){
-   for(const psm of ['6','11','4']){
-    await worker.setParameters({tessedit_pageseg_mode:psm});
-    const result=await worker.recognize(images[i]);if(result.data.text)outputs.push(result.data.text);
+   // Полный снимок читаем в двух режимах, фрагменты — в режиме разреженного текста.
+   const modes=i<2?['6','11']:['11'];
+   for(const psm of modes){
+    await worker.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});
+    const result=await worker.recognize(images[i]);
+    if(result.data.text&&result.data.text.trim())outputs.push(result.data.text);
    }
+   $('ocrStatus').textContent='Проверяю участки этикетки: '+Math.round((i+1)/images.length*100)+'%';
   }
   const combinedText=outputs.join('\n');const found=applyOCRText(combinedText);const parts=[];
   if(found.name)parts.push('название');if(found.made)parts.push('дата изготовления');if(found.expiry)parts.push('срок годности');if(found.temp)parts.push('температура');if(found.madeTime||found.expiryTime)parts.push('время');if(found.shelf)parts.push('срок хранения');if(found.packaging)parts.push('тип упаковки');if(found.code)parts.push('код GS1');
