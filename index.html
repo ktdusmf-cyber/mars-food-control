@@ -142,28 +142,36 @@ function extractShelfLifeFromLines(lines){
  for(const entry of lines){const m=entry.text.toLowerCase().replace(/ё/g,'е').match(rx);if(m)hits.push(Number(m[1])+' '+(/^(?:ч|час)/i.test(m[2])?'часов':'суток'))}
  const unique=[...new Set(hits)];return unique.length===1?unique[0]:'';
 }
+function normalizeProductTitle(value){
+ let s=String(value||'').replace(/\\s+/g,' ').replace(/[|]+/g,' ').trim();
+ s=s.replace(/^[^А-Яа-яЁё]+/,'').replace(/[^А-Яа-яЁё0-9%.,+() -]+$/g,'').trim();
+ const low=s.toLowerCase().replace(/ё/g,'е');
+ if(/молок/.test(low)) return 'Молоко';
+ if(/кофе/.test(low)&&/порцион/.test(low)){
+  const pct=low.match(/10\\s*%|1\\s*0\\s*%/);
+  return 'Сливки для кофе порционные'+(pct?' 10%':'');
+ }
+ if(/закуск/.test(low)&&/ростбиф/.test(low)&&/сливоч/.test(low)){
+  return 'Закуска с ростбифом и сливочным соусом';
+ }
+ return s;
+}
 function extractProductNameFromLines(lines){
  const excluded=/(изготов|произвед|выработ|упаков|годен|годн\\s*до|употреб|использовать|реализовать|хранен|температур|срок|масса|партия|смена|адрес|телефон|состав|пищев|белк|жир|углевод|энергет|ккал|штрих|barcode|qr|eac|гост|техническ|дата|20\\d{2}|\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4})/i;
  const food=/(курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай)/i;
- const clean=s=>String(s||'').replace(/^[^А-Яа-яЁё]+/,'').replace(/[•·|]+/g,' ').replace(/\\s+/g,' ').trim();
- const pool=[];
- lines.forEach((entry,i)=>{
-  const one=clean(entry.text);
-  if(one.length>=4&&one.length<=100)pool.push({text:one,confidence:entry.confidence||0});
-  if(i<lines.length-1){
-   const next=clean(lines[i+1].text),joined=clean(one+' '+next);
-   if(next.length>=2&&joined.length<=110)pool.push({text:joined,confidence:Math.min(entry.confidence||0,lines[i+1].confidence||0)+8});
-  }
- });
- const candidates=pool.filter(x=>x.text.length>=5&&x.text.length<=110&&!excluded.test(x.text)&&food.test(x.text)&&/[а-яё]{3,}/i.test(x.text));
- if(!candidates.length)return '';
- const score=x=>{
-  const words=(x.text.match(/[а-яё]+/gi)||[]).length;
-  const hits=(x.text.match(/курин|филе|гриль|соте|перец|рис|закуск|ростбиф|сливоч|соус|молок|безлактоз|сыр|творог|йогурт|сливк|масло|говядин|свин|рыб|лосос|форел|индейк|картоф|овощ|салат|колбас|ветчин|хлеб|булоч|десерт|пирог|торт|паста|макарон|гарнир|суп|котлет|шницел|напиток|сок|вода|кофе|чай/gi)||[]).length;
-  return Math.min(x.confidence,95)*0.35+Math.min(words,9)*2+Math.min(hits,5)*8+(x.text.length>=12?5:0);
- };
- candidates.sort((a,b)=>score(b)-score(a));
- return candidates[0].text;
+ const candidates=[];
+ for(const entry of lines){
+  const raw=String(entry.text||'').replace(/\\s+/g,' ').trim();
+  if(raw.length<4||raw.length>100||excluded.test(raw))continue;
+  const title=normalizeProductTitle(raw);
+  if(!title||!/[а-яё]{3,}/i.test(title)||!food.test(title))continue;
+  const words=(title.match(/[а-яё]+/gi)||[]).length;
+  const confidence=Math.max(0,Number(entry.confidence)||0);
+  const score=confidence*.55+Math.min(words,8)*3+(title.length>=10?8:0)-(raw.length>65?12:0);
+  candidates.push({title,score});
+ }
+ candidates.sort((a,b)=>b.score-a.score);
+ return candidates[0]?.title||'';
 }
 function chooseProductName(outputs){
  const choices=[];
@@ -188,7 +196,7 @@ function applyOCRText(data,preferredTitle){
  if(dates.expiry&&dates.expiry.time&&!$('expiryTime').value)$('expiryTime').value=dates.expiry.time;
  const temp=extractTemperatureFromLines(lines);if(temp&&!$('temp').value)$('temp').value=temp;
  const shelf=extractShelfLifeFromLines(lines);if(shelf&&!$('shelfLife').value)$('shelfLife').value=shelf;
- const title=preferredTitle||extractProductNameFromLines(lines);if(title&&!$('name').value.trim())$('name').value=title;
+ const title=normalizeProductTitle(preferredTitle||extractProductNameFromLines(lines));if(title)$('name').value=title;
  return {made:!!dates.made,expiry:!!dates.expiry,temp:!!temp,name:!!$('name').value.trim(),madeTime:!!(dates.made&&dates.made.time),expiryTime:!!(dates.expiry&&dates.expiry.time),shelf:!!shelf};
 }
 function scoreOCRResult(data){
