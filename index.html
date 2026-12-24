@@ -43,7 +43,17 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
 <section id="formPanel" class="panel hidden">
  <h2>Добавить продукт</h2>
  <div class="form-grid">
-  <div class="wide"><label>Фото этикетки</label><input id="photo" type="file" accept="image/*" capture="environment"><img id="preview" class="hidden"><p id="ocrStatus" style="font-size:12px;color:#6b7b74"></p></div>
+  <div class="wide">
+   <label>Фото продукта / этикетки</label>
+   <input id="photoCamera" type="file" accept="image/*" capture="environment" class="hidden">
+   <input id="photoGallery" type="file" accept="image/*" class="hidden">
+   <div style="display:flex;flex-wrap:wrap;gap:8px">
+    <button type="button" onclick="document.getElementById('photoCamera').click()">📷 Сфотографировать</button>
+    <button type="button" class="secondary" onclick="document.getElementById('photoGallery').click()">Выбрать из галереи</button>
+   </div>
+   <img id="preview" class="hidden">
+   <p id="ocrStatus" style="font-size:12px;color:#6b7b74"></p>
+  </div>
   <div class="wide"><label>Название продукта *</label><input id="name" placeholder="Название"></div>
   <div><label>Дата изготовления</label><input id="made" type="date"></div>
   <div><label>Годен до *</label><input id="expiry" type="date"></div>
@@ -72,8 +82,10 @@ function render(){
 }
 function showForm(){$('formPanel').classList.remove('hidden')}
 function hideForm(){$('formPanel').classList.add('hidden')}
-function saveProduct(){let name=$('name').value.trim(),expiry=$('expiry').value,qty=$('qty').value.trim();if(!name||!expiry||!qty){alert('Заполните название, срок годности и количество.');return}items.push({id:String(Date.now()),name,expiry,qty,temp:$('temp').value,made:$('made').value});persist();['name','expiry','qty','temp','made','photo'].forEach(id=>$(id).value='');$('preview').classList.add('hidden');hideForm()}
-$('photo').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('ocrStatus').textContent='Фото выбрано. Автоматическое распознавание будет подключено после выбора совместимого локального OCR-модуля.'};r.readAsDataURL(f)});
+function saveProduct(){let name=$('name').value.trim(),expiry=$('expiry').value,qty=$('qty').value.trim();if(!name||!expiry||!qty){alert('Заполните название, срок годности и количество.');return}items.push({id:String(Date.now()),name,expiry,qty,temp:$('temp').value,made:$('made').value});persist();['name','expiry','qty','temp','made','photoCamera','photoGallery'].forEach(id=>$(id).value='');$('preview').classList.add('hidden');hideForm()}
+function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('ocrStatus').textContent='Фото добавлено. Автоматическое распознавание этикетки пока не подключено.'};r.readAsDataURL(f)}
+$('photoCamera').addEventListener('change',showSelectedPhoto);
+$('photoGallery').addEventListener('change',showSelectedPhoto);
 function scanQR(){$('qrPanel').classList.remove('hidden');$('qrMessage').textContent='Сканер QR пока не подключён в этой базовой сборке.'}
 function stopQR(){$('qrPanel').classList.add('hidden')}
 if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
