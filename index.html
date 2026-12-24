@@ -52,7 +52,8 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
     <button type="button" class="secondary" onclick="document.getElementById('photoGallery').click()">Выбрать из галереи</button>
    </div>
    <img id="preview" class="hidden">
-   <p id="ocrStatus" style="font-size:12px;color:#6b7b74"></p>
+   <button type="button" class="secondary" id="recognizeBtn" onclick="recognizeLabel()" disabled>Распознать текст на фото</button>
+   <p id="ocrStatus" style="font-size:12px;color:#6b7b74">После добавления фото нажмите «Распознать текст на фото».</p>
   </div>
   <div class="wide"><label>Название продукта *</label><input id="name" placeholder="Название"></div>
   <div><label>Дата изготовления</label><input id="made" type="date"></div>
@@ -61,13 +62,14 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
   <div><label>Температура хранения</label><input id="temp" placeholder="+2…+6 °C"></div>
   <div class="wide" style="display:flex;gap:8px"><button onclick="saveProduct()">Сохранить</button><button class="secondary" onclick="hideForm()">Отмена</button></div>
  </div>
- <div class="note">Эта сборка — базовая PWA-заготовка. Автоматическое OCR-распознавание этикеток и QR-камера ещё не подключены. Даты и названия пока вводятся вручную; не полагайтесь на этот прототип как на систему пищевой безопасности.</div>
+ <div class="note">Распознавание выполняется в браузере с бесплатным OCR-модулем. Для первой загрузки модуля и языковых данных нужен интернет. Проверяйте все распознанные значения по оригинальной этикетке: приложение не подтверждает безопасность продукта.</div>
 </section>
 <section id="qrPanel" class="panel hidden"><h2>QR-код</h2><video id="video" playsinline style="width:100%"></video><p id="qrMessage">Сканирование будет добавлено в следующей итерации.</p><button class="secondary" onclick="stopQR()">Закрыть</button></section>
 <section id="list"></section>
 <div class="note">Категории: сначала просроченные, затем продукты с остатком срока 0–2 дня, затем остальные. Сортировка выполняется по ближайшей дате.</div>
 </main>
 <footer>MARS AI Food Control · PWA-прототип · данные хранятся на этом устройстве</footer>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 let items=JSON.parse(localStorage.getItem('mars_food_items')||'[]');
 const $=id=>document.getElementById(id);
@@ -83,9 +85,17 @@ function render(){
 function showForm(){$('formPanel').classList.remove('hidden')}
 function hideForm(){$('formPanel').classList.add('hidden')}
 function saveProduct(){let name=$('name').value.trim(),expiry=$('expiry').value,qty=$('qty').value.trim();if(!name||!expiry||!qty){alert('Заполните название, срок годности и количество.');return}items.push({id:String(Date.now()),name,expiry,qty,temp:$('temp').value,made:$('made').value});persist();['name','expiry','qty','temp','made','photoCamera','photoGallery'].forEach(id=>$(id).value='');$('preview').classList.add('hidden');hideForm()}
-function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('ocrStatus').textContent='Фото добавлено. Автоматическое распознавание этикетки пока не подключено.'};r.readAsDataURL(f)}
+let selectedPhoto=null;
+function showSelectedPhoto(e){let f=e.target.files[0];if(!f)return;selectedPhoto=f;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('recognizeBtn').disabled=false;$('ocrStatus').textContent='Фото добавлено. Нажмите «Распознать текст на фото».'};r.readAsDataURL(f)}
 $('photoCamera').addEventListener('change',showSelectedPhoto);
 $('photoGallery').addEventListener('change',showSelectedPhoto);
+function toISODate(raw){let m=raw.match(/(\d{1,2})[.\/\-](\d{1,2})[.\/\-](\d{2,4})/);if(!m)return null;let y=Number(m[3]);if(y<100)y+=y>=70?1900:2000;let d=String(Number(m[1])).padStart(2,'0'),mo=String(Number(m[2])).padStart(2,'0');if(Number(m[1])>31||Number(m[2])>12)return null;return `${y}-${mo}-${d}`}
+function extractDateNear(text,words){let low=text.toLowerCase();for(const word of words){let at=low.indexOf(word);if(at>=0){let part=text.slice(at,Math.min(text.length,at+130));let m=part.match(/\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4}/);if(m){let d=toISODate(m[0]);if(d)return d}}}return ''}
+function applyOCRText(text){let made=extractDateNear(text,['изготовлено','дата изготовления','дата произв','произведено','изг.']);let expiry=extractDateNear(text,['годен до','употребить до','использовать до','срок годности','годно до']);let all=[...text.matchAll(/\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4}/g)].map(x=>toISODate(x[0])).filter(Boolean);if(!made&&all.length>=2)made=all[0];if(!expiry&&all.length>=2)expiry=all[all.length-1];if(made&&!$('made').value)$('made').value=made;if(expiry&&!$('expiry').value)$('expiry').value=expiry;
+ let temp=text.match(/([+-]?\d{1,2})\s*°?\s*(?:C|С)?\s*(?:до|[-–—…]{1,3})\s*([+-]?\d{1,2})\s*°?\s*(?:C|С)?/i);if(temp&&!$('temp').value)$('temp').value=`${temp[1]}…${temp[2]} °C`;
+ if(!$('name').value.trim()){let lines=text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x.length>3);let candidate=lines.find(x=>!/(изготов|годен|употреб|хранен|температур|срок годности|штрих|\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4})/i.test(x)&&/[а-яё]{3}/i.test(x));if(candidate)$('name').value=candidate.slice(0,90)}
+ return {made:!!made,expiry:!!expiry,temp:!!temp};}
+async function recognizeLabel(){if(!selectedPhoto){$('ocrStatus').textContent='Сначала сфотографируйте этикетку или выберите фото.';return}if(!window.Tesseract){$('ocrStatus').textContent='Не удалось загрузить бесплатный OCR-модуль. Проверьте интернет и обновите страницу.';return}$('recognizeBtn').disabled=true;$('ocrStatus').textContent='Распознаю текст… При первой загрузке русский языковой пакет может скачиваться дольше.';try{const worker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{if(m.status==='recognizing text')$('ocrStatus').textContent=`Распознавание: ${Math.round((m.progress||0)*100)}%`}});const result=await worker.recognize(selectedPhoto);await worker.terminate();const found=applyOCRText(result.data.text||'');let parts=[];if(found.made)parts.push('дата изготовления');if(found.expiry)parts.push('срок годности');if(found.temp)parts.push('температура');$('ocrStatus').textContent=parts.length?'Распознано: '+parts.join(', ')+'. Проверьте и при необходимости исправьте поля. Количество заполните вручную.':'Текст получен, но даты и температура не распознаны уверенно. Введите их вручную и сверьте с этикеткой.';if(result.data.text)console.log('MARS OCR text:',result.data.text)}catch(err){$('ocrStatus').textContent='Не удалось распознать фото. Попробуйте снять этикетку крупнее, ровно и при хорошем освещении.';console.error(err)}finally{$('recognizeBtn').disabled=false}}
 function scanQR(){$('qrPanel').classList.remove('hidden');$('qrMessage').textContent='Сканер QR пока не подключён в этой базовой сборке.'}
 function stopQR(){$('qrPanel').classList.add('hidden')}
 if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
