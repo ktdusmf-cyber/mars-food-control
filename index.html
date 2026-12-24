@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#153d35">
+<meta name="description" content="Автономный учёт сроков хранения продуктов">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>MARS AI — Контроль сроков хранения</title>
+<style>
+:root{--bg:#f4f7f5;--card:#fff;--ink:#172b25;--muted:#6b7b74;--line:#e1e9e4;--green:#176b4b;--red:#b42318;--amber:#9a6700}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:#153d35;color:white;padding:22px 18px 18px}header .brand{font-size:12px;letter-spacing:.16em;opacity:.8}header h1{font-size:23px;margin:5px 0 2px}header p{margin:0;color:#d4e5dc;font-size:13px}
+main{max-width:760px;margin:auto;padding:16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:0 0 15px}.stat,.panel,.product{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:13px}.stat strong{display:block;font-size:25px}.stat span{font-size:12px;color:var(--muted)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:16px}
+button{border:0;border-radius:12px;padding:12px 14px;font:600 14px system-ui;cursor:pointer;background:var(--green);color:white}
+button.secondary{background:#e8f0eb;color:#174b37}button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+input{width:100%;padding:11px;border:1px solid #ccd9d1;border-radius:10px;font:15px system-ui;background:white;color:var(--ink)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 5px}
+h2{font-size:17px;margin:18px 0 9px}.group-title{display:flex;align-items:center;justify-content:space-between;margin:18px 0 8px;font-weight:700}
+.product{margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:8px}.product h3{margin:0;font-size:15px}.product p{margin:3px 0 0;color:var(--muted);font-size:12px}
+.pill{font-size:11px;font-weight:700;border-radius:20px;padding:5px 8px;height:max-content}.danger{background:#fde8e7;color:var(--red)}.warning{background:#fff2cc;color:var(--amber)}.ok{background:#e3f3e9;color:#176b4b}
+.hidden{display:none!important}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wide{grid-column:1/-1}
+.note{background:#fff8e6;border:1px solid #f1dfaa;border-radius:12px;padding:11px;font-size:12px;color:#745600;margin-top:12px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
+#preview{max-width:100%;max-height:180px;border-radius:10px;margin-top:8px}
+@media(max-width:420px){.form-grid{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style>
+</head>
+<body>
+<header><div class="brand">MARS AI</div><h1>Контроль сроков хранения</h1><p>Простой учёт продуктов кухни</p></header>
+<main>
+<section class="stats">
+ <div class="stat"><strong id="expiredCount">0</strong><span>Просрочено</span></div>
+ <div class="stat"><strong id="soonCount">0</strong><span>Срок ≤ 2 дней</span></div>
+ <div class="stat"><strong id="normalCount">0</strong><span>В норме</span></div>
+</section>
+<div class="actions">
+ <button onclick="showForm()">＋ Добавить продукт</button>
+ <button class="secondary" onclick="scanQR()">▦ Сканировать QR</button>
+</div>
+<section id="formPanel" class="panel hidden">
+ <h2>Добавить продукт</h2>
+ <div class="form-grid">
+  <div class="wide"><label>Фото этикетки</label><input id="photo" type="file" accept="image/*" capture="environment"><img id="preview" class="hidden"><p id="ocrStatus" style="font-size:12px;color:#6b7b74"></p></div>
+  <div class="wide"><label>Название продукта *</label><input id="name" placeholder="Название"></div>
+  <div><label>Дата изготовления</label><input id="made" type="date"></div>
+  <div><label>Годен до *</label><input id="expiry" type="date"></div>
+  <div><label>Количество *</label><input id="qty" placeholder="Например, 5 упаковок"></div>
+  <div><label>Температура хранения</label><input id="temp" placeholder="+2…+6 °C"></div>
+  <div class="wide" style="display:flex;gap:8px"><button onclick="saveProduct()">Сохранить</button><button class="secondary" onclick="hideForm()">Отмена</button></div>
+ </div>
+ <div class="note">Эта сборка — базовая PWA-заготовка. Автоматическое OCR-распознавание этикеток и QR-камера ещё не подключены. Даты и названия пока вводятся вручную; не полагайтесь на этот прототип как на систему пищевой безопасности.</div>
+</section>
+<section id="qrPanel" class="panel hidden"><h2>QR-код</h2><video id="video" playsinline style="width:100%"></video><p id="qrMessage">Сканирование будет добавлено в следующей итерации.</p><button class="secondary" onclick="stopQR()">Закрыть</button></section>
+<section id="list"></section>
+<div class="note">Категории: сначала просроченные, затем продукты с остатком срока 0–2 дня, затем остальные. Сортировка выполняется по ближайшей дате.</div>
+</main>
+<footer>MARS AI Food Control · PWA-прототип · данные хранятся на этом устройстве</footer>
+<script>
+let items=JSON.parse(localStorage.getItem('mars_food_items')||'[]');
+const $=id=>document.getElementById(id);
+function dayDiff(date){const now=new Date();now.setHours(0,0,0,0);return Math.round((new Date(date+'T00:00:00')-now)/86400000)}
+function state(x){let n=dayDiff(x.expiry);return n<0?{key:'expired',label:'Просрочено',cls:'danger',days:n}:n<=2?{key:'soon',label:n===0?'Истекает сегодня':`Осталось ${n} дн.`,cls:'warning',days:n}:{key:'normal',label:'В норме',cls:'ok',days:n}}
+function persist(){localStorage.setItem('mars_food_items',JSON.stringify(items));render()}
+function render(){
+ let rank={expired:0,soon:1,normal:2},sorted=[...items].sort((a,b)=>rank[state(a).key]-rank[state(b).key]||state(a).days-state(b).days);
+ $('expiredCount').textContent=items.filter(x=>state(x).key==='expired').length;$('soonCount').textContent=items.filter(x=>state(x).key==='soon').length;$('normalCount').textContent=items.filter(x=>state(x).key==='normal').length;
+ $('list').innerHTML='';[['expired','🔴 Просроченная продукция'],['soon','🟡 Скоро истекает'],['normal','🟢 В норме']].forEach(([key,title])=>{let arr=sorted.filter(x=>state(x).key===key);if(!arr.length)return;let h=document.createElement('div');h.className='group-title';h.textContent=title;$('list').appendChild(h);arr.forEach(x=>{let s=state(x),c=document.createElement('article');c.className='product';c.innerHTML='<div><h3></h3><p></p><p></p></div><span class="pill '+s.cls+'">'+s.label+'</span><div style="grid-column:1/-1;display:flex;justify-content:flex-end"><button class="ghost" data-del>Списать / удалить</button></div>';c.querySelector('h3').textContent=x.name;c.querySelectorAll('p')[0].textContent='Количество: '+x.qty;c.querySelectorAll('p')[1].textContent='Годен до: '+x.expiry+(x.temp?' · '+x.temp:'');c.querySelector('[data-del]').onclick=()=>{if(confirm('Убрать продукт из списка?')){items=items.filter(y=>y.id!==x.id);persist()}};$('list').appendChild(c)})});
+ if(!items.length)$('list').innerHTML='<div class="panel" style="text-align:center;color:#6b7b74">Пока продуктов нет. Добавьте первый продукт.</div>';
+}
+function showForm(){$('formPanel').classList.remove('hidden')}
+function hideForm(){$('formPanel').classList.add('hidden')}
+function saveProduct(){let name=$('name').value.trim(),expiry=$('expiry').value,qty=$('qty').value.trim();if(!name||!expiry||!qty){alert('Заполните название, срок годности и количество.');return}items.push({id:String(Date.now()),name,expiry,qty,temp:$('temp').value,made:$('made').value});persist();['name','expiry','qty','temp','made','photo'].forEach(id=>$(id).value='');$('preview').classList.add('hidden');hideForm()}
+$('photo').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{$('preview').src=r.result;$('preview').classList.remove('hidden');$('ocrStatus').textContent='Фото выбрано. Автоматическое распознавание будет подключено после выбора совместимого локального OCR-модуля.'};r.readAsDataURL(f)});
+function scanQR(){$('qrPanel').classList.remove('hidden');$('qrMessage').textContent='Сканер QR пока не подключён в этой базовой сборке.'}
+function stopQR(){$('qrPanel').classList.add('hidden')}
+if('serviceWorker'in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+render();
+</script>
+</body></html>
