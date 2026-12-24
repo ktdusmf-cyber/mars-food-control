@@ -114,7 +114,7 @@ function ocrLines(data){
 function lineDate(line){
  const fixed=String(line||'').replace(/[Оо]/g,'0').replace(/[Зз]/g,'3').replace(/[Бб]/g,'6');
  const m=fixed.match(/(20\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/);if(!m)return null;
- const iso=toISODate(m[1]);if(!iso)return null;const time=fixed.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
+ const iso=toISODate(m[1]);if(!iso)return null;const after=fixed.slice(m.index+m[0].length);const time=after.match(/^\s*(?:в\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
  return {iso,time:time?String(time[1]).padStart(2,'0')+':'+time[2]:''};
 }
 function uniqueDateRecord(list){const values=[...new Map(list.map(x=>[x.iso+' '+x.time,x])).values()];return values.length===1?values[0]:null}
@@ -128,9 +128,9 @@ function classifyDateLines(lines){
 }
 function extractTemperatureFromLines(lines){
  const matches=[];
- for(const entry of lines){const line=entry.text.toLowerCase().replace(/ё/g,'е').replace(/\bминус\b/g,'-').replace(/\bплюс\b/g,'+').replace(/[−–—]/g,'-');
+ for(const entry of lines){const line=entry.text.toLowerCase().replace(/ё/g,'е').replace(/минус\s*/g,'-').replace(/плюс\s*/g,'+').replace(/[−–—]/g,'-');
   if(!/(температур|хранить|хранени|не\s*выше|не\s*ниже|не\s*более|не\s*менее)/i.test(line)||/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}/.test(line))continue;
-  let m=line.match(/(?:от\s*)?([+-]?\s*\d{1,2}(?:[.,]\d)?)\s*°?\s*(?:c|с)?\s*(?:до|\.{2,3}|…|-)\s*([+-]?\s*\d{1,2}(?:[.,]\d)?)\s*°?\s*[cс]?/i);
+  let m=line.match(/(?:от\s*)?((?:минус\s*)?[+-]?\s*\d{1,2}(?:[.,]\d)?)\s*°?\s*(?:c|с)?\s*(?:до|\.{2,3}|…|-)\s*([+-]?\s*\d{1,2}(?:[.,]\d)?)\s*°?\s*[cс]?/i);
   if(m){matches.push(m[1].replace(/\s/g,'').replace(',','.')+'…'+m[2].replace(/\s/g,'').replace(',','.')+' °C');continue}
   m=line.match(/(не\s*выше|не\s*более|не\s*ниже|не\s*менее)\s*(?:температуры\s*)?(?:хранения\s*)?([+-]?\s*\d{1,2}(?:[.,]\d)?)/i);
   if(m){let n=m[2].replace(/\s/g,'').replace(',','.');if(!/^[+-]/.test(n))n='+'+n;matches.push(m[1].replace(/\s+/g,' ')+' '+n+' °C')}
