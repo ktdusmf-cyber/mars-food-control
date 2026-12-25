@@ -223,6 +223,16 @@ async function prepareOCRImages(file){
   crop.width=Math.min(2800,Math.round(sw*1.35));crop.height=Math.min(2800,Math.round(sh*1.35));
   crop.getContext('2d').drawImage(enhanced,sx,sy,Math.min(sw,w-sx),Math.min(sh,h-sy),0,0,crop.width,crop.height);crops.push(crop);
  }
+ // Enlarged lower-left crop to capture separately printed package characteristics.
+ const sx=Math.round(w*.03),sy=Math.round(h*.60),sw=Math.max(1,Math.round(w*.52)),sh=Math.max(1,Math.round(h*.36));
+ const detail=document.createElement('canvas');
+ detail.width=Math.min(2800,sw*3);detail.height=Math.min(2800,sh*3);
+ const dc=detail.getContext('2d',{willReadFrequently:true});
+ dc.imageSmoothingEnabled=false;
+ dc.filter='grayscale(1) contrast(2) brightness(1.12)';
+ dc.drawImage(base,sx,sy,Math.min(sw,w-sx),Math.min(sh,h-sy),0,0,detail.width,detail.height);
+ dc.filter='none';
+ crops.push(detail);
  return crops;
 }
 function mergeOCRResults(outputs){
@@ -254,7 +264,7 @@ async function recognizeLabel(){
   }});
   const outputs=[];
   for(let i=0;i<images.length;i++){
-   await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':'11'});
+   await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':(i===images.length-1?'7':'11')});
    const result=await worker.recognize(images[i]);
    if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
    $('ocrStatus').textContent='Обработано вариантов снимка: '+(i+1)+' из '+images.length;
