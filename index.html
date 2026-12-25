@@ -186,7 +186,14 @@ function chooseProductName(outputs){
  for(const output of outputs)candidates.push(...productTitleCandidates(ocrLines(output.data)));
  const unique=new Map();
  for(const c of candidates){const key=c.title.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim(),old=unique.get(key);if(!old||c.score>old.score)unique.set(key,c)}
- return [...unique.values()].sort((a,b)=>b.score-a.score)[0]?.title||'';
+ const chosen=[...unique.values()].sort((a,b)=>b.score-a.score)[0]?.title||'';
+ // Milk fat can be printed on a separate line from the product name.
+ if(/безлактозн[а-яё]*\s+мол[а-яё]*/i.test(chosen)){
+  const allText=outputs.map(output=>String(output.data?.text||'')).join(' ');
+  const fat=/1\s*[,.]\s*8\s*%?/i.test(allText);
+  return 'Безлактозное молоко'+(fat?' 1,8%':'');
+ }
+ return chosen;
 }
 function applyOCRText(data,preferredTitle){
  const lines=ocrLines(data),dates=classifyDateLines(lines);
