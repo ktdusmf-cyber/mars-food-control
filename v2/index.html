@@ -208,7 +208,7 @@ function resetForm(){resetFieldsOnly();status('formStatus','Поля парти�
 function renderStock(){
  const list=$('stockList'),select=$('writeoffBatch');if(!list||!select)return;
  const withStock=batches.filter(b=>b.remaining>0);const expired=withStock.filter(b=>getExpiryState(b.expiresAt).label==='Просрочено');
- $('stockBatchCount').textContent=withStock.length;$('stockAvailableCount').textContent=withStock.length;$('stockExpiredCount').textContent=expired.length;
+ $('stockBatchCount').textContent=batches.length;$('stockAvailableCount').textContent=withStock.length;$('stockExpiredCount').textContent=expired.length;
  list.innerHTML='';select.innerHTML='<option value="">Выберите партию</option>';
  if(!withStock.length){list.innerHTML='<div class="empty">Нет продуктов с остатком.</div>';return;}
  withStock.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Остаток: '+b.remaining+' '+b.unit+' · поступило: '+b.quantity+' '+b.unit;const expiry=document.createElement('div');expiry.className='muted';expiry.textContent='Годен до: '+b.expiryDate+' '+(b.expiryTime||'');el.append(title,info,expiry);list.append(el);const option=document.createElement('option');option.value=b.id;option.textContent=b.name+' — '+b.remaining+' '+b.unit+' (до '+b.expiryDate+')';select.append(option);});
