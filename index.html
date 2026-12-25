@@ -117,6 +117,22 @@ function lineDate(line){
  const iso=toISODate(m[1]);if(!iso)return null;const after=fixed.slice(m.index+m[0].length);const time=after.match(/^\s*(?:в\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
  return {iso,time:time?String(time[1]).padStart(2,'0')+':'+time[2]:''};
 }
+function extractStampedDates(text){
+ const normalized=String(text||'')
+  .replace(/[ОоQ]/g,'0').replace(/[Зз]/g,'3').replace(/[Бб]/g,'6')
+  .replace(/[|]/g,'1').replace(/[;,]/g,'.');
+ const matches=[...normalized.matchAll(/(\d{1,2})\s*[.\/-]\s*(\d{1,2})\s*[.\/-]\s*(\d{2,4})/g)];
+ const found=[];
+ for(const m of matches){
+  let day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);
+  if(year<100)year+=year>=70?1900:2000;
+  if(!validISODate(year,month,day))continue;
+  const iso=String(year)+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+  if(!found.some(x=>x.iso===iso))found.push({iso,time:''});
+ }
+ return found;
+}
+
 function uniqueDateRecord(list){const values=[...new Map(list.map(x=>[x.iso+' '+x.time,x])).values()];return values.length===1?values[0]:null}
 function classifyDateLines(lines){
  const made=[],expiry=[];
@@ -314,6 +330,11 @@ async function recognizeLabel(){
   }
   if(!outputs.length)throw new Error('Пустой результат OCR');
   const combined=mergeOCRResults(outputs);
+  const stampedDates=outputs.length?extractStampedDates(outputs[outputs.length-1].data.text):[];
+  if(stampedDates.length>=2){
+   combined.lines.push({text:stampedDates[0].iso.split('-').reverse().join('.'),confidence:100});
+   combined.lines.push({text:stampedDates[1].iso.split('-').reverse().join('.'),confidence:100});
+  }
   const preferredTitle=chooseProductName(outputs);
   const found=applyOCRText(combined,preferredTitle);
   // The final OCR pass is a tightly cropped numeric-only read of the printed date stamp.
