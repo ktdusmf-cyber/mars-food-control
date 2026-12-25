@@ -188,8 +188,23 @@ function parseLabelText(raw){
  const madeTime=(/(?:изготовлен[оа]?|дата\s*изготовления|произведен[оа]?)[^\n]{0,40}/i.exec(text)||[])[0]||'';
  const expiryTime=(/(?:годен\s*до|употребить\s*до|срок\s*годности)[^\n]{0,40}/i.exec(text)||[])[0]||'';
  const temp=(/(?:хранить|температура|t\s*хранения)[^\n]{0,24}([+-]?\s*\d{1,2}(?:[.,]\d)?\s*(?:°\s*)?(?:c|с)?(?:\s*(?:до|-)\s*[+-]?\s*\d{1,2}(?:[.,]\d)?\s*°?\s*[cс]?)?)/i.exec(text)||[])[1]||'';
- const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- const product=lines.find(line=>line.length>=4&&line.length<=90&&!/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность/i.test(line));
+ const lines=text.split(/\r?\n/).map(x=>x.replace(/[|_]+/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const excluded=/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность|срок годности|употребить до|белки|жиры|углеводы|калорийность|ккал|изготовитель|адрес|телефон|eac/i;
+ const candidates=lines.map((line,index)=>{
+  const letters=line.replace(/[^А-Яа-яЁёA-Za-z]/g,'');const cyrillic=(line.match(/[А-Яа-яЁё]/g)||[]).length;
+  const words=line.split(/\s+/).filter(w=>/[А-Яа-яЁёA-Za-z]/.test(w));
+  const ratio=letters?cyrillic/letters.length:0;
+  const score=cyrillic*2+words.length*3+Math.min(line.length,70)/10;
+  return {line,index,words,ratio,cyrillic,score};
+ }).filter(x=>x.line.length>=8&&x.line.length<=110&&x.cyrillic>=7&&x.ratio>=0.35&&x.words.length>=2&&!excluded.test(x.line));
+ candidates.sort((a,b)=>b.score-a.score);
+ let product=candidates[0]?.line||'';
+ if(product){
+  const chosen=candidates[0],next=lines[chosen.index+1];
+  if(next&&next.length<=32&&(next.match(/[А-Яа-яЁё]/g)||[]).length>=2&&!excluded.test(next)&&!candidates.some(x=>x.index===chosen.index+1)){
+   product+=' '+next;
+  }
+ }
  return {made,expiry,madeTime:madeTime.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',expiryTime:expiryTime.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',temperature:temp.trim(),product:product||''};
 }
 function normalizeOCRDate(value){
