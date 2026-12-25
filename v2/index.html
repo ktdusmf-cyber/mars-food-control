@@ -182,19 +182,19 @@ function parseLabelText(raw){
  const text=raw.replace(/\u00a0/g,' ').replace(/[—–]/g,'-');
  const datePattern='(\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})';
  const dateFrom=(re)=>{const m=text.match(new RegExp(re.source+'[^\\d]{0,24}'+datePattern,'i'));if(!m)return '';return normalizeOCRDate(m[m.length-1]);};
- const made=dateFrom(/(?:изготовлен[оа]?|дата\\s*изготовления|произведен[оа]?|выработан[оа]?)/i);
- const expiry=dateFrom(/(?:годен\\s*до|употребить\\s*до|срок\\s*годности\\s*до|реализовать\\s*до)/i);
- const times=[...text.matchAll(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)(?:[:.]([0-5]\\d))?(?!\\d)/g)].map(m=>m[1].padStart(2,'0')+':'+m[2]+(m[3]?':'+m[3]:':00'));
- const madeTime=(/(?:изготовлен[оа]?|дата\\s*изготовления|произведен[оа]?)[^\\n]{0,40}/i.exec(text)||[])[0]||'';
- const expiryTime=(/(?:годен\\s*до|употребить\\s*до|срок\\s*годности)[^\\n]{0,40}/i.exec(text)||[])[0]||'';
- const temp=(/(?:хранить|температура|t\\s*хранения)[^\\n]{0,24}([+-]?\\s*\\d{1,2}(?:[.,]\\d)?\\s*(?:°\\s*)?(?:c|с)?(?:\\s*(?:до|-)\\s*[+-]?\\s*\\d{1,2}(?:[.,]\\d)?\\s*°?\\s*[cс]?)?)/i.exec(text)||[])[1]||'';
- const lines=text.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
- const product=lines.find(line=>line.length>=4&&line.length<=90&&!/\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность/i.test(line));
- return {made,expiry,madeTime:madeTime.match(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',expiryTime:expiryTime.match(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',temperature:temp.trim(),product:product||''};
+ const made=dateFrom(/(?:изготовлен[оа]?|дата\s*изготовления|произведен[оа]?|выработан[оа]?)/i);
+ const expiry=dateFrom(/(?:годен\s*до|употребить\s*до|срок\s*годности\s*до|реализовать\s*до)/i);
+ const times=[...text.matchAll(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.]([0-5]\d))?(?!\d)/g)].map(m=>m[1].padStart(2,'0')+':'+m[2]+(m[3]?':'+m[3]:':00'));
+ const madeTime=(/(?:изготовлен[оа]?|дата\s*изготовления|произведен[оа]?)[^\n]{0,40}/i.exec(text)||[])[0]||'';
+ const expiryTime=(/(?:годен\s*до|употребить\s*до|срок\s*годности)[^\n]{0,40}/i.exec(text)||[])[0]||'';
+ const temp=(/(?:хранить|температура|t\s*хранения)[^\n]{0,24}([+-]?\s*\d{1,2}(?:[.,]\d)?\s*(?:°\s*)?(?:c|с)?(?:\s*(?:до|-)\s*[+-]?\s*\d{1,2}(?:[.,]\d)?\s*°?\s*[cс]?)?)/i.exec(text)||[])[1]||'';
+ const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const product=lines.find(line=>line.length>=4&&line.length<=90&&!/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность/i.test(line));
+ return {made,expiry,madeTime:madeTime.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',expiryTime:expiryTime.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',temperature:temp.trim(),product:product||''};
 }
 function normalizeOCRDate(value){
- if(/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return value;
- const p=value.split(/[.\\/-]/);if(p.length!==3)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
+ const p=value.split(/[.\/-]/);if(p.length!==3)return '';
  let [d,m,y]=p;if(y.length===2)y=String(Number(y)>=70?1900+Number(y):2000+Number(y));
  if(d.length===4)[y,m,d]=p;
  const yy=Number(y),mm=Number(m),dd=Number(d);
