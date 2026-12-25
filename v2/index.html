@@ -278,6 +278,17 @@ function makeAdaptiveVariant(blob){
   img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Не удалось обработать фото'));};img.src=url;
  });
 }
+function mergeOCRTexts(results){
+ const lines=[],seen=new Set();
+ const ranked=[...results].sort((a,b)=>scoreOCR(b.data.text,b.data.confidence)-scoreOCR(a.data.text,a.data.confidence));
+ for(const item of ranked){
+  for(const raw of (item.data.text||'').split(/\r?\n/)){
+   const line=raw.replace(/\s+/g,' ').trim(),key=line.toLowerCase().replace(/[^а-яёa-z0-9]/g,'');
+   if(line.length>1&&key.length>1&&!seen.has(key)){seen.add(key);lines.push(line);}
+  }
+ }
+ return lines.join('\n');
+}
 function scoreOCR(text,confidence){
  const t=text.toLowerCase();let score=Number(confidence)||0;
  for(const word of ['изготов','годен','срок','хранить','температур','°с','°c','употребить','состав'])if(t.includes(word))score+=8;
@@ -306,11 +317,11 @@ async function recognizeLabelPhoto(){
   results.push(await ocrWorker.recognize(threshold));
   await ocrWorker.setParameters({tessedit_pageseg_mode:'11'});
   results.push(await ocrWorker.recognize(adaptive));
-  results.sort((a,b)=>scoreOCR(b.data.text,b.data.confidence)-scoreOCR(a.data.text,a.data.confidence));
-  const result=results[0],recognized=result.data.text||'';$('ocrText').value=recognized;
-  const confidence=Math.round(result.data.confidence||0);
+  const ranked=[...results].sort((a,b)=>scoreOCR(b.data.text,b.data.confidence)-scoreOCR(a.data.text,a.data.confidence));
+  const recognized=mergeOCRTexts(results);$('ocrText').value=recognized;
+  const confidence=Math.round(ranked[0].data.confidence||0);
   let filled=[];
-  if(confidence>=45){
+  if(confidence>=30){
    const parsed=parseLabelText(recognized);
    if(parsed.product&&!$('productName').value.trim()){$('productName').value=parsed.product;filled.push('название');}
    if(parsed.made&&!$('madeDate').value){$('madeDate').value=parsed.made;filled.push('дата изготовления');}
@@ -320,8 +331,8 @@ async function recognizeLabelPhoto(){
    if(parsed.temperature&&!$('temperature').value){$('temperature').value=parsed.temperature;filled.push('температура');}
   }
   $('source').value='photo';
-  const warning=confidence<45?' Качество низкое — поля автоматически не заполнены, внесите данные вручную.':'';
-  status('ocrStatus','Проверены 4 варианта распознавания. Лучший результат — '+confidence+'%. Заполнено: '+(filled.join(', ')||'ничего автоматически не подставлено')+'. Обязательно проверьте все данные перед сохранением.'+warning);
+  const warning=confidence<30?' Качество низкое — автоматическое заполнение отключено.':'';
+  status('ocrStatus','Проверены 4 варианта и объединены найденные строки. Лучший проход — '+confidence+'%. Заполнено: '+(filled.join(', ')||'поля не удалось надёжно определить')+'. Проверьте каждое значение перед сохранением.'+warning);
  }catch(e){status('ocrStatus','Не удалось распознать фото: '+(e.message||'ошибка распознавания'));}
  finally{if(ocrWorker){await ocrWorker.terminate();ocrWorker=null;}button.disabled=false;}
 }
