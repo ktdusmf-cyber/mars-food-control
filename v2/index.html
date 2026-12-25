@@ -179,20 +179,28 @@ async function requireUser(){
 function focusFirst(){$('productName').focus();$('reception').scrollIntoView({behavior:'smooth',block:'start'})}
 let ocrWorker=null;
 function parseLabelText(raw){
- const text=raw.replace(/\u00a0/g,' ').replace(/[—–]/g,'-');
- const datePattern='(\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})';
- const dateFrom=(re)=>{const m=text.match(new RegExp(re.source+'[^\\d]{0,24}'+datePattern,'i'));if(!m)return '';const found=m[0].match(new RegExp(datePattern,'i'));return normalizeOCRDate(found?.[0]||'');};
- const made=dateFrom(/(?:изготовлен[оа]?|дата\s*изготовления|произведен[оа]?|выработан[оа]?)/i);
- const expiry=dateFrom(/(?:годен\s*до|употребить\s*до|срок\s*годности\s*до|реализовать\s*до)/i);
- const times=[...text.matchAll(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.]([0-5]\d))?(?!\d)/g)].map(m=>m[1].padStart(2,'0')+':'+m[2]+(m[3]?':'+m[3]:':00'));
- const madeTime=(/(?:изготовлен[оа]?|дата\s*изготовления|произведен[оа]?)[^\n]{0,40}/i.exec(text)||[])[0]||'';
- const expiryTime=(/(?:годен\s*до|употребить\s*до|срок\s*годности)[^\n]{0,40}/i.exec(text)||[])[0]||'';
- const temp=(/(?:хранить|температура|t\s*хранения)[^\n]{0,24}([+-]?\s*\d{1,2}(?:[.,]\d)?\s*(?:°\s*)?(?:c|с)?(?:\s*(?:до|-)\s*[+-]?\s*\d{1,2}(?:[.,]\d)?\s*°?\s*[cс]?)?)/i.exec(text)||[])[1]||'';
- const lines=text.split(/\r?\n/).map(x=>x.replace(/[|_]+/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
- const excluded=/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность|срок годности|употребить до|белки|жиры|углеводы|калорийность|ккал|изготовитель|адрес|телефон|eac/i;
+ const text=raw.replace(/\\u00a0/g,' ').replace(/[—–]/g,'-').replace(/[ёЁ]/g,'е');
+ const datePattern='(\\\\d{1,2}[.\\\\/-]\\\\d{1,2}[.\\\\/-]\\\\d{2,4}|\\\\d{4}-\\\\d{2}-\\\\d{2})';
+ const dateFrom=(re)=>{const m=text.match(new RegExp(re.source+'[^\\\\d]{0,48}'+datePattern,'i'));if(!m)return '';const found=m[0].match(new RegExp(datePattern,'i'));return normalizeOCRDate(found?.[0]||'');};
+ const made=dateFrom(/(?:изготовлен[оао]?|изготовлено|дата\\s*изготовления|произведен[оа]?|выработан[оа]?)/i);
+ const expiry=dateFrom(/(?:годен\\s*до|употребить\\s*до|срок\\s*годности(?:\\s*блюда)?\\s*до|реализовать\\s*до)/i);
+ const madeLine=(/(?:изготовлен[оа]?|дата\\s*изготовления|произведен[оа]?)[^\\n]{0,60}/i.exec(text)||[])[0]||'';
+ const expiryLine=(/(?:годен\\s*до|употребить\\s*до|срок\\s*годности)[^\\n]{0,60}/i.exec(text)||[])[0]||'';
+ const timeIn=line=>line.match(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'';
+ const durationMatch=text.match(/(?:срок\\s*(?:годности|хранения)(?:\\s*блюда)?)[^\\n]{0,45}?(\\d{1,3})\\s*(сут(?:ки|ок)?|дн(?:я|ей)?|час(?:а|ов)?)/i);
+ const duration=durationMatch?durationMatch[1]+' '+durationMatch[2].toLowerCase():'';
+ const tempMatch=text.match(/(?:температур[аыеу]?|хранения|хранить)[^\\n]{0,65}?(?:(не\\s*выше|не\\s*ниже|от)\\s*)?(минус|плюс)?\\s*([+-]?\\s*\\d{1,2}(?:[.,]\\d)?)\\s*(?:°\\s*)?(?:c|с)?(?:\\s*(?:до|-)\\s*(минус|плюс)?\\s*([+-]?\\s*\\d{1,2}(?:[.,]\\d)?)\\s*°?\\s*[cс]?)?/i);
+ const fmtTemp=(sign,value)=>{let n=String(value||'').replace(/\\s/g,'').replace(',','.');if(!n)return '';if(sign==='минус'&&!n.startsWith('-'))n='-'+n;else if(sign==='плюс'&&!n.startsWith('+')&&!n.startsWith('-'))n='+'+n;return n.replace(/^(-?)(\\d)/,'$1$2')+' °C';};
+ let temperature='';
+ if(tempMatch){
+  const prefix=(tempMatch[1]||'').toLowerCase(),first=fmtTemp(tempMatch[2],tempMatch[3]),second=fmtTemp(tempMatch[4],tempMatch[5]);
+  if(first)temperature=(prefix==='не выше'?'не выше ':prefix==='не ниже'?'не ниже ':prefix==='от'?'от ':'')+first+(second?' до '+second:'');
+ }
+ const lines=text.split(/\\r?\\n/).map(x=>x.replace(/[|_]+/g,' ').replace(/\\s+/g,' ').trim()).filter(Boolean);
+ const excluded=/\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность|срок годности|употребить до|белки|жиры|углеводы|калорийность|ккал|изготовитель|адрес|телефон|eac/i;
  const candidates=lines.map((line,index)=>{
   const letters=line.replace(/[^А-Яа-яЁёA-Za-z]/g,'');const cyrillic=(line.match(/[А-Яа-яЁё]/g)||[]).length;
-  const words=line.split(/\s+/).filter(w=>/[А-Яа-яЁёA-Za-z]/.test(w));
+  const words=line.split(/\\s+/).filter(w=>/[А-Яа-яЁёA-Za-z]/.test(w));
   const ratio=letters?cyrillic/letters.length:0;
   const score=cyrillic*2+words.length*3+Math.min(line.length,70)/10;
   return {line,index,words,ratio,cyrillic,score};
@@ -201,11 +209,11 @@ function parseLabelText(raw){
  let product=candidates[0]?.line||'';
  if(product){
   const chosen=candidates[0],next=lines[chosen.index+1];
-  if(next&&next.length<=32&&(next.match(/[А-Яа-яЁё]/g)||[]).length>=2&&!excluded.test(next)&&!candidates.some(x=>x.index===chosen.index+1)){
+  if(next&&next.length<=48&&(next.match(/[А-Яа-яЁё]/g)||[]).length>=2&&!excluded.test(next)&&!candidates.some(x=>x.index===chosen.index+1)){
    product+=' '+next;
   }
  }
- return {made,expiry,madeTime:madeTime.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',expiryTime:expiryTime.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',temperature:temp.trim(),product:product||''};
+ return {made,expiry,madeTime:timeIn(madeLine),expiryTime:timeIn(expiryLine),temperature,storageDuration:duration,product:product||''};
 }
 function normalizeOCRDate(value){
  if(/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
@@ -329,6 +337,7 @@ async function recognizeLabelPhoto(){
    if(parsed.expiry&&!$('expiryDate').value){$('expiryDate').value=parsed.expiry;filled.push('срок годности');}
    if(parsed.expiryTime&&!$('expiryTime').value){$('expiryTime').value=parsed.expiryTime;filled.push('время окончания');}
    if(parsed.temperature&&!$('temperature').value){$('temperature').value=parsed.temperature;filled.push('температура');}
+   if(parsed.storageDuration&&!$('note').value.trim()){$('note').value='Срок хранения: '+parsed.storageDuration;filled.push('срок хранения');}
   }
   $('source').value='photo';
   const warning=confidence<30?' Качество низкое — автоматическое заполнение отключено.':'';
