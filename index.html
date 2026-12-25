@@ -332,6 +332,7 @@ async function recognizeLabel(){
   const combined=mergeOCRResults(outputs);
   const stampedDates=outputs.length?extractStampedDates(outputs[outputs.length-1].data.text):[];
   if(stampedDates.length>=2){
+   combined.lines=combined.lines.filter(line=>!lineDate(line.text));
    combined.lines.push({text:stampedDates[0].iso.split('-').reverse().join('.'),confidence:100});
    combined.lines.push({text:stampedDates[1].iso.split('-').reverse().join('.'),confidence:100});
   }
