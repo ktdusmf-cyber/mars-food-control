@@ -21,7 +21,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 .entry{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}.entry strong{display:block}.entry small{color:var(--muted)}
 .tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:20px;background:#e5eee8;color:#176b4b;margin-top:6px}.tag.warning{background:#fff1cc;color:#805600}.tag.expired{background:#fde8e7;color:#a32118}
 .empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.summary-cell{background:#f3f6f4;border-radius:11px;padding:10px}.summary-cell strong{display:block;font-size:20px}.summary-cell small{font-size:11px;color:var(--muted)}
-.status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}.role-pill{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:20px;background:#e5eee8;color:#174b37;font-size:12px;font-weight:700}
+.status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}.history-panel{padding:10px}.history-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left}.history-toggle span{font-size:18px}.role-pill{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:20px;background:#e5eee8;color:#174b37;font-size:12px;font-weight:700}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.wide{grid-column:auto}header h1{font-size:20px}}
 </style>
 </head>
@@ -88,11 +88,13 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
   <div class="actions"><button onclick="writeOffBatch()">Подтвердить списание</button></div>
   <div id="stockStatus" class="status" role="status"></div>
  </section>
- <section class="panel" id="movementHistoryPanel">
-  <h2>История операций</h2>
-  <p class="muted">Последние 50 поступлений, списаний и других движений по складу.</p>
-  <div id="movementHistory"></div>
-  <div id="historyStatus" class="status" role="status"></div>
+ <section class="panel history-panel" id="movementHistoryPanel">
+  <button class="secondary history-toggle" id="historyToggle" type="button" aria-expanded="false" aria-controls="movementHistoryContent" onclick="toggleMovementHistory()">📋 История операций <span id="historyToggleMark">＋</span></button>
+  <div id="movementHistoryContent" hidden>
+   <p class="muted">Последние 50 поступлений, списаний и других движений по складу.</p>
+   <div id="movementHistory"></div>
+   <div id="historyStatus" class="status" role="status"></div>
+  </div>
  </section>
  <section class="panel">
   <h2>Следующие функции</h2>
@@ -204,6 +206,12 @@ async function loadCloudBatches(){
  const balances={};for(const m of movements){balances[m.batch_id]=(balances[m.batch_id]||0)+(m.movement_type==='received'||m.movement_type==='returned'?Number(m.quantity):m.movement_type==='written_off'?-Number(m.quantity):0);}
  batches=rows.map(b=>({id:b.id,name:b.products?.name||'Продукт',expiresAt:b.expires_at,expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),madeDate:b.manufacture_at?.slice(0,10)||'',quantity:b.quantity,remaining:Math.max(0,balances[b.id]||0),unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,status:b.status,cloud:true}));
  render();renderStock();await loadMovementHistory();status('formStatus','Общий журнал обновлён. Партий: '+batches.length);
+}
+function toggleMovementHistory(){
+ const content=$('movementHistoryContent'),button=$('historyToggle'),mark=$('historyToggleMark');
+ if(!content||!button)return;
+ const opening=content.hidden;content.hidden=!opening;button.setAttribute('aria-expanded',String(opening));
+ if(mark)mark.textContent=opening?'−':'＋';
 }
 async function loadMovementHistory(){
  const list=$('movementHistory');if(!list||!db||!currentRole)return;
