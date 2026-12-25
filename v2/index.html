@@ -310,9 +310,19 @@ function scoreOCR(text,confidence){
  const letters=(t.match(/[а-яё]/g)||[]).length;score+=Math.min(100,letters)*.08;
  return score;
 }
-function parsedTemperatureWarning(raw){
- const parsed=parseLabelText(raw);
- return parsed.temperatureAmbiguous?'В разных проходах обнаружены разные температуры ('+parsed.temperatureCandidates.join('; ')+'). Поле оставлено пустым — проверьте этикетку вручную. ':'';
+function temperatureConsensus(results){
+ const votes={};
+ for(const item of results){
+  const parsed=parseLabelText(item.data.text||'');
+  if(parsed.temperature&&!parsed.temperatureAmbiguous)votes[parsed.temperature]=(votes[parsed.temperature]||0)+1;
+ }
+ const ranked=Object.entries(votes).sort((a,b)=>b[1]-a[1]);
+ if(!ranked.length)return {value:'',ambiguous:false,options:[]};
+ if(ranked[1]&&ranked[0][1]===ranked[1][1])return {value:'',ambiguous:true,options:ranked.map(x=>x[0])};
+ return {value:ranked[0][0],ambiguous:false,options:ranked.map(x=>x[0])};
+}
+function parsedTemperatureWarning(consensus){
+ return consensus.ambiguous?'Проходы OCR не пришли к единому мнению о температуре ('+consensus.options.join('; ')+'). Поле оставлено пустым — проверьте этикетку вручную. ':'';
 }
 async function recognizeLabelPhoto(){
  const file=$('labelPhoto').files?.[0];if(!file){status('ocrStatus','Сначала выберите или сфотографируйте этикетку.');return;}
@@ -338,9 +348,13 @@ async function recognizeLabelPhoto(){
   const ranked=[...results].sort((a,b)=>scoreOCR(b.data.text,b.data.confidence)-scoreOCR(a.data.text,a.data.confidence));
   const recognized=mergeOCRTexts(results);$('ocrText').value=recognized;
   const confidence=Math.round(ranked[0].data.confidence||0);
+  const consensus=temperatureConsensus(results);
   let filled=[];
   if(confidence>=30){
    const parsed=parseLabelText(recognized);
+   parsed.temperature=consensus.value;
+   parsed.temperatureAmbiguous=consensus.ambiguous;
+   parsed.temperatureCandidates=consensus.options;
    if(parsed.product&&!$('productName').value.trim()){$('productName').value=parsed.product;filled.push('название');}
    if(parsed.made&&!$('madeDate').value){$('madeDate').value=parsed.made;filled.push('дата изготовления');}
    if(parsed.madeTime&&!$('madeTime').value){$('madeTime').value=parsed.madeTime;filled.push('время изготовления');}
@@ -351,7 +365,7 @@ async function recognizeLabelPhoto(){
   }
   $('source').value='photo';
   const warning=confidence<30?' Качество низкое — автоматическое заполнение отключено.':'';
-  const tempWarning=parsedTemperatureWarning(recognized);
+  const tempWarning=parsedTemperatureWarning(consensus);
   status('ocrStatus','Проверены 4 варианта и объединены найденные строки. Лучший проход — '+confidence+'%. Заполнено: '+(filled.join(', ')||'поля не удалось надёжно определить')+'. '+tempWarning+'Проверьте каждое значение перед сохранением.'+warning);
  }catch(e){status('ocrStatus','Не удалось распознать фото: '+(e.message||'ошибка распознавания'));}
  finally{if(ocrWorker){await ocrWorker.terminate();ocrWorker=null;}button.disabled=false;}
