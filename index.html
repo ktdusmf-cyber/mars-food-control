@@ -213,8 +213,10 @@ function mergeOCRResults(outputs){
    else{current.votes++;if((line.confidence||0)>current.confidence){current.text=line.text;current.confidence=line.confidence||0}}
   }
  }
+ // Keep the first OCR pass's reading order: labels must stay beside their dates.
+ // Sorting by confidence used to separate "Изготовлено" from its date
+ // and "Годен до" from the expiry date.
  const merged=[...collected.values()].filter(x=>x.votes>=2||x.confidence>=35);
- merged.sort((a,b)=>b.votes-a.votes||b.confidence-a.confidence);
  return {text:merged.map(x=>x.text).join('\n'),lines:merged.map(x=>({text:x.text,confidence:Math.max(x.confidence,x.votes>=2?60:0)}))};
 }
 async function recognizeLabel(){
