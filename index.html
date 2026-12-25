@@ -144,14 +144,19 @@ function extractShelfLifeFromLines(lines){
 }
 function normalizeProductTitle(value){
  let s=cleanProductTitleFragment(value);
- // Conservative correction of frequent Russian food-label OCR errors.
  const corrections={'журиное':'Куриное'};
  s=s.split(/\s+/).map(word=>corrections[word.toLowerCase().replace(/ё/g,'е')]||word).join(' ');
- // Restore short conjunctions/prepositions commonly lost on narrow labels.
+ // Restore short connectors frequently omitted by OCR on prepared-food labels.
  s=s.replace(/(гриль)\s+(соте)/ig,'$1 с $2');
  s=s.replace(/(закуска)\s+(ростбифом)/ig,'$1 с $2');
  s=s.replace(/(ростбифом)\s+(сливочным)/ig,'$1 и $2');
  s=s.replace(/(перца)\s+(миксом)/ig,'$1 и $2');
+ // Recover a clipped leading product category only when the remaining phrase is distinctive.
+ if(/^для кофе\s+порционные\b/i.test(s))s='Сливки '+s;
+ // Remove isolated OCR number noise before a clearly recognized milk name.
+ if(/безлактозное\s+молоко/i.test(s)){
+  s=s.replace(/^(?:\d+\s+){1,4}/,'').replace(/(безлактозное\s+молоко)(?:\s+[а-яё]{3,})?$/i,'$1');
+ }
  return s.replace(/\s+/g,' ').trim();
 }
 function cleanProductTitleFragment(value){
