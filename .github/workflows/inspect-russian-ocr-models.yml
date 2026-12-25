@@ -37,3 +37,63 @@ jobs:
                   print("OUTPUT", item.name, dims)
           print("\\nCYRILLIC DICTIONARY LINES:", sum(1 for _ in open("/tmp/ocr-models/dict.txt", encoding="utf-8")))
           PY
+
+      - name: Run both models with a synthetic Cyrillic label
+        run: |
+          python -m pip install --quiet onnxruntime numpy pillow
+          python - <<'PY'
+          import numpy as np
+          import onnxruntime as ort
+          from PIL import Image, ImageDraw, ImageFont
+          from pathlib import Path
+
+          image = Image.new("RGB", (1200, 700), "white")
+          draw = ImageDraw.Draw(image)
+          font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+          font = ImageFont.truetype(font_path, 42)
+          lines = [
+              "Куриное филе гриль",
+              "Дата изготовления: 25.12.2026 08:30",
+              "Годен до: 27.12.2026 08:30",
+              "Хранить при температуре от +2 до +6 C",
+          ]
+          for index, line in enumerate(lines):
+              draw.text((50, 70 + index * 130), line, fill="black", font=font)
+
+          det = ort.InferenceSession("/tmp/ocr-models/det.onnx", providers=["CPUExecutionProvider"])
+          det_input = det.get_inputs()[0]
+          det_h, det_w = 640, 960
+          resized = image.resize((det_w, det_h))
+          arr = np.asarray(resized).astype("float32") / 255.0
+          mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+          std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+          tensor = ((arr - mean) / std).transpose(2, 0, 1)[None, ...]
+          det_out = det.run(None, {det_input.name: tensor})[0]
+          print("DETECTOR runtime output:", det_out.shape, "range:", float(det_out.min()), float(det_out.max()))
+          assert det_out.ndim == 4, "Unexpected detector output rank"
+          assert np.isfinite(det_out).all(), "Detector produced non-finite values"
+
+          rec = ort.InferenceSession("/tmp/ocr-models/rec.onnx", providers=["CPUExecutionProvider"])
+          rec_input = rec.get_inputs()[0]
+          rec_h = 48
+          rec_w = 320
+          crop = image.crop((40, 55, 1160, 125)).resize((rec_w, rec_h))
+          rec_arr = np.asarray(crop).astype("float32") / 255.0
+          rec_tensor = ((rec_arr - 0.5) / 0.5).transpose(2, 0, 1)[None, ...]
+          rec_out = rec.run(None, {rec_input.name: rec_tensor})[0]
+          dictionary = Path("/tmp/ocr-models/dict.txt").read_text(encoding="utf-8").splitlines()
+          assert rec_out.ndim == 3 and rec_out.shape[-1] == len(dictionary) + 2, (rec_out.shape, len(dictionary))
+          ids = rec_out[0].argmax(axis=-1)
+          decoded, previous = [], -1
+          for token in ids:
+              token = int(token)
+              if token != 0 and token != previous and token - 1 < len(dictionary):
+                  decoded.append(dictionary[token - 1])
+              previous = token
+          result = "".join(decoded)
+          print("RECOGNIZER runtime output:", rec_out.shape)
+          print("SYNTHETIC CYRILLIC RECOGNITION:", result)
+          assert result.strip(), "Recognizer returned empty text"
+          assert any(ch in result.lower() for ch in "куриноефиле"), "Cyrillic text was not decoded"
+          print("PASS: detector and Cyrillic recognizer both execute; recognizer decodes Cyrillic.")
+          PY
