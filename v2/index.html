@@ -27,7 +27,8 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 </head>
 <body>
 <header><small>MARS AI · FOOD CONTROL</small><h1>Приёмка продуктов</h1><p>Новая версия · рабочий прототип экрана</p></header>
-<main>\n<section class="panel" id="account">
+<main>
+<section class="panel" id="account">
  <h2>Доступ к общей базе</h2>
  <p class="muted">Вход по учётной записи, созданной администратором в Supabase.</p>
  <div class="grid">
@@ -178,92 +179,5 @@ function render(){
 function exportData(){const blob=new Blob([JSON.stringify({format:'mars-food-v2-backup',version:1,exportedAt:new Date().toISOString(),batches},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='mars-food-v2-backup.json';a.click();URL.revokeObjectURL(url)}
 $('importFile').addEventListener('change',()=>{status('formStatus','Импорт из резервной копии будет включён после проверки синхронизации, чтобы не создать дубликаты.')});
 render();init();
-</script>
-</body></html<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script>
-const KEY='mars_food_v2_local_batches';\nconst SUPABASE_URL='https://oqmmyjppqdrwxlhppbub.supabase.co';\nconst SUPABASE_KEY='sb_publishable_hp1kTYmsWYgtg87GsLW7Bg_negvx-Zg';
-const $=id=>document.getElementById(id);
-let batches=load(), db=null;
-function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch{return []}}
-function persist(){localStorage.setItem(KEY,JSON.stringify(batches));render()}
-function initConnection(){
- if(!window.supabase){$('connectionStatus').textContent='Не загрузилась библиотека подключения. Обновите страницу.';return}
- db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
- checkSession();
-}
-async function checkSession(){
- if(!db)return;
- const {data,error}=await db.auth.getSession();
- $('connectionStatus').textContent=error?'Ошибка проверки входа: '+error.message:(data.session?'Подключено: '+data.session.user.email:'База настроена. Требуется вход сотрудника.');
-}
-async function signIn(){
- if(!db){$('connectionStatus').textContent='Сначала сохраните настройки Supabase.';return}
- const email=$('authEmail').value.trim(),password=$('authPassword').value;
- if(!email||!password){$('connectionStatus').textContent='Введите рабочую почту и пароль.';return}
- const {data,error}=await db.auth.signInWithPassword({email,password});
- $('connectionStatus').textContent=error?'Не удалось войти: '+error.message:'Вход выполнен: '+data.user.email;
- if(!error){await loadCloudBatches();$('authPassword').value='';}
-}
-async function signOut(){
- if(!db)return;
- const {error}=await db.auth.signOut();
- $('connectionStatus').textContent=error?'Ошибка выхода: '+error.message:'Вы вышли из общей базы.';
-}
-function focusFirst(){$('productName').focus();$('reception').scrollIntoView({behavior:'smooth',block:'start'})}
-async function saveBatch(){
- const name=$('productName').value.trim(),expiry=$('expiryDate').value,qty=Number($('quantity').value);
- if(!name||!expiry||!qty||qty<=0){$('formStatus').textContent='Заполните название, дату «Годен до» и положительное количество.';return}
- if($('madeDate').value&&expiry<$('madeDate').value){$('formStatus').textContent='Проверьте даты: срок годности не может быть раньше даты изготовления.';return}
- if(!db){$('formStatus').textContent='Сначала настройте подключение к общей базе.';return}
- const {data:sessionData}=await db.auth.getSession();
- if(!sessionData.session){$('formStatus').textContent='Сначала войдите в рабочую учётную запись.';return}
- $('formStatus').textContent='Сохраняю партию в общей базе…';
- try{
-  let supplierId=null,documentId=null;
-  const supplierName=$('supplier').value.trim();
-  if(supplierName){
-   const {data:supplier,error}=await db.from('suppliers').insert({name:supplierName}).select('id').single();
-   if(error)throw error; supplierId=supplier.id;
-  }
-  const docNo=$('docNumber').value.trim();
-  if(docNo||$('docDate').value||supplierId){
-   const {data:doc,error}=await db.from('delivery_documents').insert({kitchen_id:(await db.from('kitchen').select('id').limit(1).single()).data.id,supplier_id:supplierId,document_number:docNo||null,document_date:$('docDate').value||null}).select('id').single();
-   if(error)throw error; documentId=doc.id;
-  }
-  let {data:product,error:productError}=await db.from('products').select('id').eq('name',name).limit(1).maybeSingle();
-  if(productError)throw productError;
-  if(!product){
-   const {data:newProduct,error}=await db.from('products').insert({name,barcode:$('code').value.trim()||null,default_storage_temp:$('temperature').value.trim()||null}).select('id').single();
-   if(error)throw error; product=newProduct;
-  }
-  const made=$('madeDate').value?$('madeDate').value+'T'+($('madeTime').value||'00:00:00'):'';
-  const exp=expiry+'T'+($('expiryTime').value||'23:59:59');
-  const {data:batch,error}=await db.from('batches').insert({product_id:product.id,document_id:documentId,manufacture_at:made||null,expires_at:exp,storage_temperature:$('temperature').value.trim()||null,quantity:qty,unit:$('unit').value,source_code:$('code').value.trim()||null,note:$('note').value.trim()||null}).select('id').single();
-  if(error)throw error;
-  await db.from('stock_movements').insert({batch_id:batch.id,movement_type:'received',quantity:qty,reason:'Поступление'});
-  $('formStatus').textContent='Партия сохранена в общей базе. Обновляю журнал…';
-  resetFieldsOnly(); await loadCloudBatches();
- }catch(e){$('formStatus').textContent='Ошибка сохранения: '+(e.message||'неизвестная ошибка')+'. Запись не подтверждена.'}
-}
-async function loadCloudBatches(){
- if(!db)return;
- const {data:sessionData}=await db.auth.getSession();if(!sessionData.session)return;
- const {data,error}=await db.from('batches').select('id,expires_at,quantity,unit,storage_temperature,status,products(name),delivery_documents(document_number,suppliers(name))').order('expires_at',{ascending:true}).limit(100);
- if(error){$('formStatus').textContent='Не удалось загрузить журнал: '+error.message;return}
- batches=(data||[]).map(b=>({id:b.id,name:b.products?.name||'Продукт',expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),quantity:b.quantity,unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,cloud:true}));
- render();$('formStatus').textContent='Общий журнал обновлён. Записей: '+batches.length;
-}
-function resetFieldsOnly(){['productName','code','madeDate','madeTime','expiryDate','expiryTime','temperature','quantity','note'].forEach(id=>$(id).value='');$('source').value='manual'}
-function resetForm(){resetFieldsOnly();$('formStatus').textContent='Поля партии очищены.'}
-function render(){
- const list=$('batchList');list.innerHTML='';
- const names=[...new Set(batches.map(x=>x.name))];$('knownProducts').innerHTML=names.map(n=>'<option value="'+escapeHTML(n)+'"></option>').join('');
- if(!batches.length){list.innerHTML='<div class="empty">Пока нет записей. Войдите в общую базу и добавьте первую партию.</div>';return}
- batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Годен до: '+b.expiryDate+(b.expiryTime?' '+b.expiryTime:'')+' · '+b.quantity+' '+b.unit+(b.temperature?' · '+b.temperature:'');const tag=document.createElement('span');tag.className='tag';tag.textContent=b.cloud?'Общая база':'Локальная копия';el.append(title,info,tag);list.append(el)})
-}
-function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function exportData(){const blob=new Blob([JSON.stringify({format:'mars-food-v2-backup',version:1,exportedAt:new Date().toISOString(),batches},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='mars-food-v2-backup.json';a.click();URL.revokeObjectURL(url)}
-$('importFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text());if(data.format!=='mars-food-v2-backup'||!Array.isArray(data.batches))throw new Error('Неверный формат резервной копии');if(!confirm('Заменить локальные тестовые записи данными из копии?'))return;batches=data.batches;persist();$('formStatus').textContent='Резервная копия восстановлена локально.'}catch(err){$('formStatus').textContent='Не удалось восстановить копию: '+err.message}finally{e.target.value=''}});
-render();initConnection();
 </script>
 </body></html>
