@@ -17,9 +17,9 @@ jobs:
       - name: Download PP-OCRv5 models and dictionary
         run: |
           mkdir -p /tmp/ocr-models
-          curl -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/det/ch_PP-OCRv5_det_mobile.onnx' -o /tmp/ocr-models/det.onnx
-          curl -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/rec/cyrillic_PP-OCRv5_rec_mobile.onnx' -o /tmp/ocr-models/rec.onnx
-          curl -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/dict/ppocrv5_cyrillic_dict.txt' -o /tmp/ocr-models/dict.txt
+          curl --retry 6 --retry-all-errors --retry-delay 2 -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/det/ch_PP-OCRv5_det_mobile.onnx' -o /tmp/ocr-models/det.onnx
+          curl --retry 6 --retry-all-errors --retry-delay 2 -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/rec/cyrillic_PP-OCRv5_rec_mobile.onnx' -o /tmp/ocr-models/rec.onnx
+          curl --retry 6 --retry-all-errors --retry-delay 2 -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/dict/ppocrv5_cyrillic_dict.txt' -o /tmp/ocr-models/dict.txt
           sha256sum /tmp/ocr-models/*
       - name: Inspect ONNX input and output contracts
         run: |
