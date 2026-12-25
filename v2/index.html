@@ -176,7 +176,35 @@ function render(){
  if(!batches.length){list.innerHTML='<div class="empty">Пока нет партий в общей базе.</div>';return}
  batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Годен до: '+b.expiryDate+(b.expiryTime?' '+b.expiryTime:'')+' · '+b.quantity+' '+b.unit+(b.temperature?' · '+b.temperature:'');const meta=document.createElement('div');meta.className='muted';meta.textContent=(b.docNumber?'Накладная № '+b.docNumber+' · ':'')+(b.supplier||'Поставщик не указан');const tag=document.createElement('span');tag.className='tag';tag.textContent=b.status==='active'?'В общей базе · активна':'Статус: '+b.status;el.append(title,info,meta,tag);list.append(el)})
 }
-function exportData(){const blob=new Blob([JSON.stringify({format:'mars-food-v2-backup',version:1,exportedAt:new Date().toISOString(),batches},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='mars-food-v2-backup.json';a.click();URL.revokeObjectURL(url)}
+async function exportData(){
+ const user=await requireUser().catch(e=>{status('formStatus',e.message);return null});
+ if(!user)return;
+ const tables=['kitchen','suppliers','delivery_documents','products','batches','stock_movements','reminder_settings','notification_recipients','notifications'];
+ const backup={format:'mars-food-v2-backup',version:2,exportedAt:new Date().toISOString(),exportedBy:user.email||null,tables:{},counts:{}};
+ status('formStatus','Формирую полную резервную копию общей базы…');
+ const button=document.querySelector('.top button.secondary');
+ if(button)button.disabled=true;
+ try{
+  for(const table of tables){
+   const rows=[];let start=0;const pageSize=1000;
+   while(true){
+    const {data,error}=await db.from(table).select('*').order('id',{ascending:true}).range(start,start+pageSize-1);
+    if(error)throw new Error('Таблица '+table+': '+error.message);
+    rows.push(...(data||[]));
+    if(!data||data.length<pageSize)break;
+    start+=pageSize;
+   }
+   backup.tables[table]=rows;backup.counts[table]=rows.length;
+  }
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=url;a.download='mars-food-v2-full-backup-'+new Date().toISOString().slice(0,10)+'.json';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const total=Object.values(backup.counts).reduce((sum,n)=>sum+n,0);
+  status('formStatus','Полная резервная копия скачана. Таблиц: '+tables.length+'; записей: '+total+'.');
+ }catch(e){status('formStatus','Резервная копия не создана полностью: '+e.message+'. Старый файл не затронут.');}
+ finally{if(button)button.disabled=false;}
+}
 $('importFile').addEventListener('change',()=>{status('formStatus','Импорт из резервной копии будет включён после проверки синхронизации, чтобы не создать дубликаты.')});
 render();init();
 </script>
