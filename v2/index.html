@@ -21,7 +21,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 .entry{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}.entry strong{display:block}.entry small{color:var(--muted)}
 .tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:20px;background:#e5eee8;color:#176b4b;margin-top:6px}
 .empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
-.status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}
+.status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}.role-pill{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:20px;background:#e5eee8;color:#174b37;font-size:12px;font-weight:700}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.wide{grid-column:auto}header h1{font-size:20px}}
 </style>
 </head>
@@ -37,6 +37,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
  </div>
  <div class="actions"><button onclick="signIn()">Войти в систему</button><button class="secondary" onclick="signOut()">Выйти</button></div>
  <div id="connectionStatus" class="status" role="status">Подключаем облачную базу…</div>
+ <div id="roleStatus" class="role-pill" hidden></div>
 </section>
 
 <div class="top">
@@ -92,20 +93,40 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 const SUPABASE_URL='https://oqmmyjppqdrwxlhppbub.supabase.co';
 const SUPABASE_KEY='sb_publishable_hp1kTYmsWYgtg87GsLW7Bg_negvx-Zg';
 const $=id=>document.getElementById(id);
-let db=null, batches=[], realtime=null;
+let db=null, batches=[], realtime=null, currentRole=null, currentKitchenId=null;
 function status(id,msg){const el=$(id);if(el)el.textContent=msg}
 function escapeHTML(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function init(){
  if(!window.supabase){status('connectionStatus','Не удалось загрузить библиотеку Supabase. Проверьте подключение к интернету и обновите страницу.');return}
  db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
- db.auth.onAuthStateChange((event,session)=>{if(session){status('connectionStatus','Вы вошли: '+session.user.email);if(event==='SIGNED_IN')loadCloudBatches()}else{batches=[];render();status('connectionStatus','Войдите в систему для работы с общей базой.')}});
+ db.auth.onAuthStateChange((event,session)=>{if(session){status('connectionStatus','Вы вошли: '+session.user.email);if(event==='SIGNED_IN')initializeWorkspace()}else{currentRole=null;currentKitchenId=null;applyRoleUI();batches=[];render();status('connectionStatus','Войдите в систему для работы с общей базой.')}});
  checkSession();
 }
 async function checkSession(){
  const {data,error}=await db.auth.getSession();
  if(error){status('connectionStatus','Ошибка проверки сессии: '+error.message);return}
- if(data.session){status('connectionStatus','Вы вошли: '+data.session.user.email);await loadCloudBatches();subscribeRealtime()}
+ if(data.session){status('connectionStatus','Вы вошли: '+data.session.user.email);await initializeWorkspace();subscribeRealtime()}
  else status('connectionStatus','Общая база подключена. Войдите по рабочей учётной записи.');
+}
+async function loadCurrentRole(){
+ const {data:userData,error:userError}=await db.auth.getUser();
+ if(userError||!userData.user)throw new Error('Не удалось определить пользователя.');
+ const {data,error}=await db.from('kitchen_members').select('kitchen_id,role').eq('user_id',userData.user.id).maybeSingle();
+ if(error)throw new Error('Не удалось проверить роль: '+error.message);
+ if(!data)throw new Error('У этой учётной записи нет доступа к кухне. Обратитесь к администратору.');
+ currentRole=data.role;currentKitchenId=data.kitchen_id;applyRoleUI();
+}
+function applyRoleUI(){
+ const el=$('roleStatus');
+ if(el){const labels={admin:'Администратор',manager:'Менеджер',cook:'Повар'};el.hidden=!currentRole;el.textContent=labels[currentRole]||'Роль не определена';}
+ const exportButton=document.querySelector('.top button.secondary');
+ if(exportButton){exportButton.disabled=!['admin','manager'].includes(currentRole);exportButton.title=exportButton.disabled?'Резервная копия доступна менеджеру и администратору':'';}
+ const saveButton=document.querySelector('#reception button[onclick="saveBatch()"]');
+ if(saveButton)saveButton.disabled=!['admin','manager','cook'].includes(currentRole);
+}
+async function initializeWorkspace(){
+ try{await loadCurrentRole();await loadCloudBatches();}
+ catch(e){currentRole=null;currentKitchenId=null;applyRoleUI();batches=[];render();status('connectionStatus',e.message);}
 }
 async function signIn(){
  const email=$('authEmail').value.trim(),password=$('authPassword').value;
@@ -113,13 +134,13 @@ async function signIn(){
  status('connectionStatus','Выполняется вход…');
  const {data,error}=await db.auth.signInWithPassword({email,password});
  if(error){status('connectionStatus','Не удалось войти: '+error.message);return}
- $('authPassword').value='';status('connectionStatus','Вход выполнен: '+data.user.email);await loadCloudBatches();subscribeRealtime();
+ $('authPassword').value='';status('connectionStatus','Вход выполнен: '+data.user.email);await initializeWorkspace();subscribeRealtime();
 }
 async function signOut(){
  const {error}=await db.auth.signOut();
  if(error){status('connectionStatus','Ошибка выхода: '+error.message);return}
  if(realtime){await db.removeChannel(realtime);realtime=null}
- batches=[];render();status('connectionStatus','Вы вышли из системы.');
+ currentRole=null;currentKitchenId=null;applyRoleUI();batches=[];render();status('connectionStatus','Вы вышли из системы.');
 }
 async function requireUser(){
  const {data,error}=await db.auth.getUser();
@@ -157,6 +178,7 @@ async function saveBatch(){
 }
 async function loadCloudBatches(){
  const user=await requireUser().catch(e=>{status('formStatus',e.message);return null});if(!user)return;
+ if(!currentRole){status('formStatus','Нет подтверждённой роли доступа.');return;}
  status('formStatus','Загружаю общий журнал…');
  const {data,error}=await db.from('batches').select('id,expires_at,manufacture_at,quantity,unit,storage_temperature,status,source_code,note,products(name),delivery_documents(document_number,document_date,suppliers(name))').order('expires_at',{ascending:true}).limit(300);
  if(error){status('formStatus','Не удалось загрузить журнал: '+error.message);return}
@@ -177,6 +199,7 @@ function render(){
  batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Годен до: '+b.expiryDate+(b.expiryTime?' '+b.expiryTime:'')+' · '+b.quantity+' '+b.unit+(b.temperature?' · '+b.temperature:'');const meta=document.createElement('div');meta.className='muted';meta.textContent=(b.docNumber?'Накладная № '+b.docNumber+' · ':'')+(b.supplier||'Поставщик не указан');const tag=document.createElement('span');tag.className='tag';tag.textContent=b.status==='active'?'В общей базе · активна':'Статус: '+b.status;el.append(title,info,meta,tag);list.append(el)})
 }
 async function exportData(){
+ if(!['admin','manager'].includes(currentRole)){status('formStatus','Резервная копия доступна только менеджеру и администратору.');return;}
  const user=await requireUser().catch(e=>{status('formStatus',e.message);return null});
  if(!user)return;
  const tables=['kitchen','suppliers','delivery_documents','products','batches','stock_movements','reminder_settings','notification_recipients','notifications'];
