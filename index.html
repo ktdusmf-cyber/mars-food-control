@@ -320,17 +320,19 @@ async function recognizeLabel(){
    else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю языковой пакет…';
   }});
   const outputs=[];
+  let dateOCRResult='';
   for(let i=0;i<images.length;i++){
    await worker.setParameters(i===images.length-1
     ? {preserve_interword_spaces:'1',tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789./-:'}
     : {preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':(i===images.length-2?'7':'11')});
    const result=await worker.recognize(images[i]);
+   if(i===images.length-1)dateOCRResult=String(result.data.text||'');
    if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
    $('ocrStatus').textContent='Обработано вариантов снимка: '+(i+1)+' из '+images.length;
   }
   if(!outputs.length)throw new Error('Пустой результат OCR');
   const combined=mergeOCRResults(outputs);
-  const stampedDates=outputs.length?extractStampedDates(outputs[outputs.length-1].data.text):[];
+  const stampedDates=extractStampedDates(dateOCRResult);
   if(stampedDates.length>=2){
    combined.lines=combined.lines.filter(line=>!lineDate(line.text));
    combined.lines.push({text:stampedDates[0].iso.split('-').reverse().join('.'),confidence:100});
@@ -359,7 +361,7 @@ async function recognizeLabel(){
   const rawOCR=outputs.map((x,i)=>'Вариант '+(i+1)+': '+String(x.data.text||'').trim()).join(' | ').replace(/\s+/g,' ').slice(0,420);
   $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+
    (missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+
-   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Обязательно сверьте каждое значение с оригинальной этикеткой.';
+   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Отдельное чтение штампа: '+dateOCRResult.replace(/\\s+/g,' ').slice(0,180)+' Обязательно сверьте каждое значение с оригинальной этикеткой.';
   console.log('MARS OCR combined text:',combined.text,'Variants:',outputs.length);
  }catch(err){
   $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';
