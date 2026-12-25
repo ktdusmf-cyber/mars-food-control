@@ -197,8 +197,10 @@ function parseLabelText(raw){
   const prefix=(m[1]||'').toLowerCase(),first=fmtTemp(m[2],m[3]),second=fmtTemp(m[4],m[5]);
   if(first){const value=(prefix==='не выше'?'не выше ':prefix==='не ниже'?'не ниже ':prefix==='от'?'от ':'')+first+(second?' до '+second:'');if(!tempCandidates.includes(value))tempCandidates.push(value);}
  }
- const temperature=tempCandidates.length===1?tempCandidates[0]:'';
- const temperatureAmbiguous=tempCandidates.length>1;
+ const tempCounts=tempCandidates.reduce((acc,value)=>{acc[value]=(acc[value]||0)+1;return acc;},{});
+ const tempRanked=Object.entries(tempCounts).sort((a,b)=>b[1]-a[1]);
+ const temperature=tempRanked.length&&(!tempRanked[1]||tempRanked[0][1]>tempRanked[1][1])?tempRanked[0][0]:'';
+ const temperatureAmbiguous=tempRanked.length>1&&tempRanked[0][1]===tempRanked[1][1];
  const lines=text.split(/\\r?\\n/).map(x=>x.replace(/[|_]+/g,' ').replace(/\\s+/g,' ').trim()).filter(Boolean);
  const excluded=/\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность|срок годности|употребить до|белки|жиры|углеводы|калорийность|ккал|изготовитель|адрес|телефон|eac/i;
  const candidates=lines.map((line,index)=>{
@@ -290,12 +292,13 @@ function makeAdaptiveVariant(blob){
  });
 }
 function mergeOCRTexts(results){
- const lines=[],seen=new Set();
+ const lines=[];
  const ranked=[...results].sort((a,b)=>scoreOCR(b.data.text,b.data.confidence)-scoreOCR(a.data.text,a.data.confidence));
  for(const item of ranked){
+  const passSeen=new Set();
   for(const raw of (item.data.text||'').split(/\r?\n/)){
    const line=raw.replace(/\s+/g,' ').trim(),key=line.toLowerCase().replace(/[^а-яёa-z0-9]/g,'');
-   if(line.length>1&&key.length>1&&!seen.has(key)){seen.add(key);lines.push(line);}
+   if(line.length>1&&key.length>1&&!passSeen.has(key)){passSeen.add(key);lines.push(line);}
   }
  }
  return lines.join('\n');
