@@ -20,7 +20,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 .notice{padding:11px 12px;border-radius:11px;background:#fff7e2;color:#765500;font-size:12px;margin-top:12px}
 .entry{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}.entry strong{display:block}.entry small{color:var(--muted)}
 .tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:20px;background:#e5eee8;color:#176b4b;margin-top:6px}.tag.warning{background:#fff1cc;color:#805600}.tag.expired{background:#fde8e7;color:#a32118}
-.empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+.empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}.summary-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.summary-cell{background:#f3f6f4;border-radius:11px;padding:10px}.summary-cell strong{display:block;font-size:20px}.summary-cell small{font-size:11px;color:var(--muted)}
 .status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}.role-pill{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:20px;background:#e5eee8;color:#174b37;font-size:12px;font-weight:700}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.wide{grid-column:auto}header h1{font-size:20px}}
 </style>
@@ -77,6 +77,16 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
   <h2>Поступившие партии</h2>
   <div class="muted">Общий журнал</div>
   <div id="batchList" style="margin-top:10px"></div>
+ </section>
+ <section class="panel" id="stockPanel">
+  <h2>Остатки и списания</h2>
+  <div class="summary-grid"><div class="summary-cell"><strong id="stockBatchCount">0</strong><small>Партий</small></div><div class="summary-cell"><strong id="stockAvailableCount">0</strong><small>С остатком</small></div><div class="summary-cell"><strong id="stockExpiredCount">0</strong><small>Просрочено</small></div></div>
+  <div id="stockList"></div>
+  <h2 style="margin-top:18px">Списать продукт</h2>
+  <label for="writeoffBatch">Партия</label><select id="writeoffBatch"><option value="">Выберите партию</option></select>
+  <div class="grid"><div><label for="writeoffQuantity">Количество *</label><input id="writeoffQuantity" type="number" min="0.001" step="0.001" placeholder="Сколько списать"></div><div><label for="writeoffReason">Причина</label><select id="writeoffReason"><option>Использовано на кухне</option><option>Порча продукта</option><option>Истёк срок годности</option><option>Возврат поставщику</option><option>Другое</option></select></div></div>
+  <div class="actions"><button onclick="writeOffBatch()">Подтвердить списание</button></div>
+  <div id="stockStatus" class="status" role="status"></div>
  </section>
  <section class="panel">
   <h2>Следующие функции</h2>
@@ -182,8 +192,12 @@ async function loadCloudBatches(){
  status('formStatus','Загружаю общий журнал…');
  const {data,error}=await db.from('batches').select('id,expires_at,manufacture_at,quantity,unit,storage_temperature,status,source_code,note,products(name),delivery_documents(document_number,document_date,suppliers(name))').order('expires_at',{ascending:true}).limit(300);
  if(error){status('formStatus','Не удалось загрузить журнал: '+error.message);return}
- batches=(data||[]).map(b=>({id:b.id,name:b.products?.name||'Продукт',expiresAt:b.expires_at,expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),madeDate:b.manufacture_at?.slice(0,10)||'',quantity:b.quantity,unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,status:b.status,cloud:true}));
- render();status('formStatus','Общий журнал обновлён. Партий: '+batches.length);
+ const rows=data||[];
+ const ids=rows.map(b=>b.id);let movements=[];
+ if(ids.length){const {data:movementRows,error:movementError}=await db.from('stock_movements').select('id,batch_id,movement_type,quantity,reason,created_at').in('batch_id',ids).order('created_at',{ascending:false});if(movementError){status('formStatus','Не удалось загрузить движения остатков: '+movementError.message);return;}movements=movementRows||[];}
+ const balances={};for(const m of movements){balances[m.batch_id]=(balances[m.batch_id]||0)+(m.movement_type==='received'||m.movement_type==='returned'?Number(m.quantity):m.movement_type==='written_off'?-Number(m.quantity):0);}
+ batches=rows.map(b=>({id:b.id,name:b.products?.name||'Продукт',expiresAt:b.expires_at,expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),madeDate:b.manufacture_at?.slice(0,10)||'',quantity:b.quantity,remaining:Math.max(0,balances[b.id]||0),unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,status:b.status,cloud:true}));
+ render();renderStock();status('formStatus','Общий журнал обновлён. Партий: '+batches.length);
 }
 function subscribeRealtime(){
  if(realtime)db.removeChannel(realtime);
@@ -191,6 +205,26 @@ function subscribeRealtime(){
 }
 function resetFieldsOnly(){['productName','code','madeDate','madeTime','expiryDate','expiryTime','temperature','quantity','note'].forEach(id=>$(id).value='');$('source').value='manual'}
 function resetForm(){resetFieldsOnly();status('formStatus','Поля партии очищены.')}
+function renderStock(){
+ const list=$('stockList'),select=$('writeoffBatch');if(!list||!select)return;
+ const withStock=batches.filter(b=>b.remaining>0);const expired=batches.filter(b=>getExpiryState(b.expiresAt).label==='Просрочено');
+ $('stockBatchCount').textContent=batches.length;$('stockAvailableCount').textContent=withStock.length;$('stockExpiredCount').textContent=expired.length;
+ list.innerHTML='';select.innerHTML='<option value="">Выберите партию</option>';
+ if(!batches.length){list.innerHTML='<div class="empty">Пока нет партий.</div>';return;}
+ batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Остаток: '+b.remaining+' '+b.unit+' · поступило: '+b.quantity+' '+b.unit;const expiry=document.createElement('div');expiry.className='muted';expiry.textContent='Годен до: '+b.expiryDate+' '+(b.expiryTime||'');el.append(title,info,expiry);list.append(el);if(b.remaining>0){const option=document.createElement('option');option.value=b.id;option.textContent=b.name+' — '+b.remaining+' '+b.unit+' (до '+b.expiryDate+')';select.append(option);}});
+}
+async function writeOffBatch(){
+ if(!currentRole){status('stockStatus','Сначала войдите в систему.');return;}
+ const batchId=$('writeoffBatch').value,qty=Number($('writeoffQuantity').value),reason=$('writeoffReason').value;
+ const batch=batches.find(b=>b.id===batchId);
+ if(!batch){status('stockStatus','Выберите партию для списания.');return;}
+ if(!Number.isFinite(qty)||qty<=0){status('stockStatus','Введите количество больше нуля.');return;}
+ if(qty>batch.remaining){status('stockStatus','Нельзя списать больше остатка: '+batch.remaining+' '+batch.unit+'.');return;}
+ const button=document.querySelector('#stockPanel button[onclick="writeOffBatch()"]');button.disabled=true;status('stockStatus','Проверяю остаток и сохраняю списание…');
+ try{const {data,error}=await db.rpc('write_off_batch',{p_batch_id:batchId,p_quantity:qty,p_reason:reason});if(error)throw error;$('writeoffQuantity').value='';status('stockStatus','Списание сохранено. Новый остаток: '+data+' '+batch.unit+'.');await loadCloudBatches();}
+ catch(e){status('stockStatus','Списание не выполнено: '+(e.message||'ошибка базы данных'));}
+ finally{button.disabled=false;}
+}
 function getExpiryState(expiresAt){
  const remaining=new Date(expiresAt).getTime()-Date.now();
  if(!Number.isFinite(remaining))return {label:'Срок не определён',className:'tag'};
