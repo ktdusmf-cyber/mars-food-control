@@ -148,10 +148,10 @@ function normalizeProductTitle(value){
  const corrections={'журиное':'Куриное'};
  s=s.split(/\s+/).map(word=>corrections[word.toLowerCase().replace(/ё/g,'е')]||word).join(' ');
  // Restore short conjunctions/prepositions commonly lost on narrow labels.
- s=s.replace(/\bгриль\s+(соте)\b/ig,'гриль с $1');
- s=s.replace(/\bзакуска\s+(ростбифом)\b/ig,'Закуска с $1');
- s=s.replace(/\bростбифом\s+(сливочным)\b/ig,'ростбифом и $1');
- s=s.replace(/\bперца\s+(миксом)\b/ig,'перца и $1');
+ s=s.replace(/(гриль)\s+(соте)/ig,'$1 с $2');
+ s=s.replace(/(закуска)\s+(ростбифом)/ig,'$1 с $2');
+ s=s.replace(/(ростбифом)\s+(сливочным)/ig,'$1 и $2');
+ s=s.replace(/(перца)\s+(миксом)/ig,'$1 и $2');
  return s.replace(/\s+/g,' ').trim();
 }
 function cleanProductTitleFragment(value){
