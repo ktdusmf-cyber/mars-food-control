@@ -88,6 +88,12 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
   <div class="actions"><button onclick="writeOffBatch()">Подтвердить списание</button></div>
   <div id="stockStatus" class="status" role="status"></div>
  </section>
+ <section class="panel" id="movementHistoryPanel">
+  <h2>История операций</h2>
+  <p class="muted">Последние 50 поступлений, списаний и других движений по складу.</p>
+  <div id="movementHistory"></div>
+  <div id="historyStatus" class="status" role="status"></div>
+ </section>
  <section class="panel">
   <h2>Следующие функции</h2>
   <div class="entry"><strong>Сканирование камерой</strong><small>Считывание поддерживаемых штрихкодов и QR, с проверкой результата.</small></div>
@@ -197,7 +203,30 @@ async function loadCloudBatches(){
  if(ids.length){const {data:movementRows,error:movementError}=await db.from('stock_movements').select('id,batch_id,movement_type,quantity,reason,created_at').in('batch_id',ids).order('created_at',{ascending:false});if(movementError){status('formStatus','Не удалось загрузить движения остатков: '+movementError.message);return;}movements=movementRows||[];}
  const balances={};for(const m of movements){balances[m.batch_id]=(balances[m.batch_id]||0)+(m.movement_type==='received'||m.movement_type==='returned'?Number(m.quantity):m.movement_type==='written_off'?-Number(m.quantity):0);}
  batches=rows.map(b=>({id:b.id,name:b.products?.name||'Продукт',expiresAt:b.expires_at,expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),madeDate:b.manufacture_at?.slice(0,10)||'',quantity:b.quantity,remaining:Math.max(0,balances[b.id]||0),unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,status:b.status,cloud:true}));
- render();renderStock();status('formStatus','Общий журнал обновлён. Партий: '+batches.length);
+ render();renderStock();await loadMovementHistory();status('formStatus','Общий журнал обновлён. Партий: '+batches.length);
+}
+async function loadMovementHistory(){
+ const list=$('movementHistory');if(!list||!db||!currentRole)return;
+ status('historyStatus','Загружаю историю операций…');
+ const {data,error}=await db.from('stock_movements')
+  .select('id,movement_type,quantity,reason,created_at,created_by,batches(unit,products(name))')
+  .order('created_at',{ascending:false}).limit(50);
+ if(error){status('historyStatus','Не удалось загрузить историю: '+error.message);list.innerHTML='<div class="empty">История временно недоступна.</div>';return;}
+ const rows=data||[];list.innerHTML='';
+ if(!rows.length){list.innerHTML='<div class="empty">Операций пока нет.</div>';status('historyStatus','');return;}
+ const labels={received:'Поступление',written_off:'Списание',returned:'Возврат',adjustment:'Корректировка'};
+ const signed={received:'+ ',returned:'+ ',written_off:'− ',adjustment:'± '};
+ rows.forEach(m=>{
+  const batch=m.batches||{};const product=batch.products||{};
+  const card=document.createElement('article');card.className='entry';
+  const heading=document.createElement('strong');heading.textContent=labels[m.movement_type]||m.movement_type;
+  const detail=document.createElement('small');detail.textContent=(product.name||'Продукт')+' · '+(signed[m.movement_type]||'')+m.quantity+' '+(batch.unit||'');
+  const meta=document.createElement('div');meta.className='muted';
+  const dt=new Date(m.created_at);meta.textContent=dt.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})+' · '+(m.reason||'Причина не указана');
+  const actor=document.createElement('div');actor.className='muted';actor.textContent='Сотрудник: '+(m.created_by?m.created_by.slice(0,8):'не указан');
+  card.append(heading,detail,meta,actor);list.append(card);
+ });
+ status('historyStatus','Показаны последние '+rows.length+' операций.');
 }
 function subscribeRealtime(){
  if(realtime)db.removeChannel(realtime);
