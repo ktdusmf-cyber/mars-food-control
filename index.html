@@ -151,10 +151,10 @@ function normalizeProductTitle(value){
  s=s.replace(/(ростбифом)\s+(сливочным)/ig,'$1 и $2');
  s=s.replace(/(перца)\s+(миксом)/ig,'$1 и $2');
  if(/^для кофе\s+порционные/i.test(s))s='Сливки '+s;
- if(/безлактозное\s+молоко/i.test(s)){
-  s=s.replace(/^(?:\d+\s+){1,4}/,'');
-  s=s.replace(/(безлактозное\s+молоко).*$/i,'$1');
-  s='Безлактозное молоко'+( /1[,.]8\s*%/.test(s)?' 1,8%':'');
+ // Canonicalize milk title even when OCR appends unrelated fragments or slightly distorts the final letters.
+ if(/безлактозн[а-яё]*\s+мол[а-яё]*/i.test(s)){
+  const fat=(s.match(/1\s*[,.]\s*8\s*%?/)||[])[0];
+  return 'Безлактозное молоко'+(fat?' 1,8%':'');
  }
  if(/^сливки\s+для кофе\s+порционные/i.test(s))s=s.replace(/[)\].,;:]+$/,'').replace(/\s+/g,' ').trim();
  return s.replace(/\s+/g,' ').trim();
