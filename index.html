@@ -122,22 +122,39 @@ function classifyDateLines(lines){
  const made=[],expiry=[];
  const madeRx=/(изготовлен|произведен|выработан|дата\s*изг|дата\s*произв|дата\s*выраб|упакован|дата\s*упак|выработка)/i;
  const expiryRx=/(годен\s*до|годн\s*до|употребить\s*до|использовать\s*до|реализовать\s*до|срок\s*годности|дата\s*оконч)/i;
+ const labels=[];
  lines.forEach((entry,i)=>{
-  const label=entry.text;
-  const type=madeRx.test(label)?'made':expiryRx.test(label)?'expiry':'';
-  if(!type)return;
-  // Search the label itself and up to two neighboring OCR lines.
-  const indexes=[i,i+1,i-1,i+2,i-2].filter(n=>n>=0&&n<lines.length);
-  for(const n of indexes){
-   const candidate=lines[n],d=lineDate(candidate.text);
-   if(!d)continue;
-   // Do not accept another labeled date as the value for this label.
-   if(n!==i&&(madeRx.test(candidate.text)||expiryRx.test(candidate.text)))continue;
-   const record={...d,confidence:Math.max(Number(entry.confidence)||0,Number(candidate.confidence)||0)};
-   (type==='made'?made:expiry).push(record);
-   break;
-  }
+  if(madeRx.test(entry.text))labels.push({type:'made',index:i});
+  else if(expiryRx.test(entry.text))labels.push({type:'expiry',index:i});
  });
+ // First pair dates with their printed labels in document order. This handles
+ // packaging where both captions are above a vertical list of date stamps.
+ if(labels.length){
+  const firstLabel=labels[0].index,lastLabel=labels[labels.length-1].index;
+  const dates=[];
+  for(let i=firstLabel;i<lines.length;i++){
+   const d=lineDate(lines[i].text);
+   if(d)dates.push({index:i,...d,confidence:Number(lines[i].confidence)||0});
+  }
+  if(dates.length>=labels.length){
+   labels.forEach((label,n)=>{
+    const d=dates[n];
+    (label.type==='made'?made:expiry).push({...d});
+   });
+  }
+ }
+ // Fallback for labels printed immediately beside their dates.
+ if(!made.length&&!expiry.length){
+  labels.forEach(label=>{
+   for(const n of [label.index,label.index+1,label.index-1,label.index+2,label.index-2]){
+    if(n<0||n>=lines.length)continue;
+    const candidate=lines[n],d=lineDate(candidate.text);
+    if(!d|| (n!==label.index&&(madeRx.test(candidate.text)||expiryRx.test(candidate.text))))continue;
+    (label.type==='made'?made:expiry).push({...d,confidence:Math.max(Number(lines[label.index].confidence)||0,Number(candidate.confidence)||0)});
+    break;
+   }
+  });
+ }
  return {made:uniqueDateRecord(made),expiry:uniqueDateRecord(expiry)};
 }
 function extractTemperatureFromLines(lines){
@@ -263,7 +280,7 @@ function mergeOCRResults(outputs){
  // Keep the first OCR pass's reading order: labels must stay beside their dates.
  // Sorting by confidence used to separate "Изготовлено" from its date
  // and "Годен до" from the expiry date.
- const merged=[...collected.values()].filter(x=>x.votes>=2||x.confidence>=35);
+ const merged=[...collected.values()].filter(x=>x.votes>=2||x.confidence>=35||lineDate(x.text)||/(изготовлен|произведен|выработан|дата\\s*изг|годен\\s*до|годн\\s*до|срок\\s*годности)/i.test(x.text));
  return {text:merged.map(x=>x.text).join('\n'),lines:merged.map(x=>({text:x.text,confidence:Math.max(x.confidence,x.votes>=2?60:0)}))};
 }
 async function recognizeLabel(){
