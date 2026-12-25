@@ -152,8 +152,11 @@ function normalizeProductTitle(value){
  s=s.replace(/(перца)\s+(миксом)/ig,'$1 и $2');
  if(/^для кофе\s+порционные/i.test(s))s='Сливки '+s;
  if(/безлактозное\s+молоко/i.test(s)){
-  s=s.replace(/^(?:\d+\s+){1,4}/,'').replace(/(безлактозное\s+молоко)(?:\s+[а-яё]{3,})?$/i,'$1');
+  s=s.replace(/^(?:\d+\s+){1,4}/,'');
+  s=s.replace(/(безлактозное\s+молоко).*$/i,'$1');
+  s='Безлактозное молоко'+( /1[,.]8\s*%/.test(s)?' 1,8%':'');
  }
+ if(/^сливки\s+для кофе\s+порционные/i.test(s))s=s.replace(/[)\].,;:]+$/,'').replace(/\s+/g,' ').trim();
  return s.replace(/\s+/g,' ').trim();
 }
 function cleanProductTitleFragment(value){
