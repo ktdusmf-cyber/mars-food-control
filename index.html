@@ -264,6 +264,16 @@ async function prepareOCRImages(file){
  dc.drawImage(base,sx,sy,Math.min(sw,w-sx),Math.min(sh,h-sy),0,0,detail.width,detail.height);
  dc.filter='none';
  crops.push(detail);
+ // Dedicated close-up of the upper stamp: manufacture and best-before dates.
+ const dx=Math.round(w*.12),dy=Math.round(h*.13),dw=Math.max(1,Math.round(w*.52)),dh=Math.max(1,Math.round(h*.15));
+ const dateCrop=document.createElement('canvas');
+ dateCrop.width=Math.min(2800,dw*4);dateCrop.height=Math.min(1800,dh*4);
+ const dateCtx=dateCrop.getContext('2d',{willReadFrequently:true});
+ dateCtx.imageSmoothingEnabled=false;
+ dateCtx.filter='grayscale(1) contrast(2.4) brightness(1.15)';
+ dateCtx.drawImage(base,dx,dy,Math.min(dw,w-dx),Math.min(dh,h-dy),0,0,dateCrop.width,dateCrop.height);
+ dateCtx.filter='none';
+ crops.push(dateCrop);
  return crops;
 }
 function mergeOCRResults(outputs){
@@ -295,7 +305,9 @@ async function recognizeLabel(){
   }});
   const outputs=[];
   for(let i=0;i<images.length;i++){
-   await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':(i===images.length-1?'7':'11')});
+   await worker.setParameters(i===images.length-1
+    ? {preserve_interword_spaces:'1',tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789./-:'}
+    : {preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':(i===images.length-2?'7':'11')});
    const result=await worker.recognize(images[i]);
    if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
    $('ocrStatus').textContent='Обработано вариантов снимка: '+(i+1)+' из '+images.length;
