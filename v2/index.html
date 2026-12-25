@@ -19,7 +19,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.actions button{flex:1}
 .notice{padding:11px 12px;border-radius:11px;background:#fff7e2;color:#765500;font-size:12px;margin-top:12px}
 .entry{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}.entry strong{display:block}.entry small{color:var(--muted)}
-.tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:20px;background:#e5eee8;color:#176b4b;margin-top:6px}
+.tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:20px;background:#e5eee8;color:#176b4b;margin-top:6px}.tag.warning{background:#fff1cc;color:#805600}.tag.expired{background:#fde8e7;color:#a32118}
 .empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
 .status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}.role-pill{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:20px;background:#e5eee8;color:#174b37;font-size:12px;font-weight:700}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.wide{grid-column:auto}header h1{font-size:20px}}
@@ -182,7 +182,7 @@ async function loadCloudBatches(){
  status('formStatus','Загружаю общий журнал…');
  const {data,error}=await db.from('batches').select('id,expires_at,manufacture_at,quantity,unit,storage_temperature,status,source_code,note,products(name),delivery_documents(document_number,document_date,suppliers(name))').order('expires_at',{ascending:true}).limit(300);
  if(error){status('formStatus','Не удалось загрузить журнал: '+error.message);return}
- batches=(data||[]).map(b=>({id:b.id,name:b.products?.name||'Продукт',expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),madeDate:b.manufacture_at?.slice(0,10)||'',quantity:b.quantity,unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,status:b.status,cloud:true}));
+ batches=(data||[]).map(b=>({id:b.id,name:b.products?.name||'Продукт',expiresAt:b.expires_at,expiryDate:b.expires_at.slice(0,10),expiryTime:b.expires_at.slice(11,16),madeDate:b.manufacture_at?.slice(0,10)||'',quantity:b.quantity,unit:b.unit,temperature:b.storage_temperature,docNumber:b.delivery_documents?.document_number,supplier:b.delivery_documents?.suppliers?.name,status:b.status,cloud:true}));
  render();status('formStatus','Общий журнал обновлён. Партий: '+batches.length);
 }
 function subscribeRealtime(){
@@ -191,12 +191,19 @@ function subscribeRealtime(){
 }
 function resetFieldsOnly(){['productName','code','madeDate','madeTime','expiryDate','expiryTime','temperature','quantity','note'].forEach(id=>$(id).value='');$('source').value='manual'}
 function resetForm(){resetFieldsOnly();status('formStatus','Поля партии очищены.')}
+function getExpiryState(expiresAt){
+ const remaining=new Date(expiresAt).getTime()-Date.now();
+ if(!Number.isFinite(remaining))return {label:'Срок не определён',className:'tag'};
+ if(remaining<=0)return {label:'Просрочено',className:'tag expired'};
+ if(remaining<=24*60*60*1000)return {label:'Срок подходит',className:'tag warning'};
+ return {label:'В норме',className:'tag'};
+}
 function render(){
  const list=$('batchList');if(!list)return;list.innerHTML='';
  const names=[...new Set(batches.map(x=>x.name))];$('knownProducts').innerHTML=names.map(n=>'<option value="'+escapeHTML(n)+'"></option>').join('');
  const hint=document.querySelector('#batchList')?.previousElementSibling;if(hint)hint.textContent='Общий журнал · '+batches.length+' партий';
  if(!batches.length){list.innerHTML='<div class="empty">Пока нет партий в общей базе.</div>';return}
- batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Годен до: '+b.expiryDate+(b.expiryTime?' '+b.expiryTime:'')+' · '+b.quantity+' '+b.unit+(b.temperature?' · '+b.temperature:'');const meta=document.createElement('div');meta.className='muted';meta.textContent=(b.docNumber?'Накладная № '+b.docNumber+' · ':'')+(b.supplier||'Поставщик не указан');const tag=document.createElement('span');tag.className='tag';tag.textContent=b.status==='active'?'В общей базе · активна':'Статус: '+b.status;el.append(title,info,meta,tag);list.append(el)})
+ batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Годен до: '+b.expiryDate+(b.expiryTime?' '+b.expiryTime:'')+' · '+b.quantity+' '+b.unit+(b.temperature?' · '+b.temperature:'');const meta=document.createElement('div');meta.className='muted';meta.textContent=(b.docNumber?'Накладная № '+b.docNumber+' · ':'')+(b.supplier||'Поставщик не указан');const expiryState=getExpiryState(b.expiresAt||((b.expiryDate||'')+'T'+(b.expiryTime||'23:59:59')));const tag=document.createElement('span');tag.className=expiryState.className;tag.textContent=expiryState.label;el.append(title,info,meta,tag);list.append(el)})
 }
 async function exportData(){
  if(!['admin','manager'].includes(currentRole)){status('formStatus','Резервная копия доступна только менеджеру и администратору.');return;}
