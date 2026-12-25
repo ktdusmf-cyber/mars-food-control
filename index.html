@@ -56,12 +56,12 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
    <p id="ocrStatus" style="font-size:12px;color:#6b7b74">После добавления фото нажмите «Распознать текст на фото».</p>
   </div>
   <div class="wide"><label>Название продукта *</label><input id="name" placeholder="Название"></div>
-  <div><label>Дата изготовления</label><input id="made" type="date"></div>
-  <div><label>Годен до *</label><input id="expiry" type="date"></div>
+  <div><label>Дата изготовления (введите вручную)</label><input id="made" type="date"></div>
+  <div><label>Годен до * (введите вручную)</label><input id="expiry" type="date"></div>
   <div><label>Количество *</label><input id="qty" placeholder="Например, 5 упаковок"></div>
   <div><label>Температура хранения</label><input id="temp" placeholder="+2…+6 °C"></div>
-  <div><label>Время изготовления</label><input id="madeTime" type="time"></div>
-  <div><label>Время окончания срока</label><input id="expiryTime" type="time"></div>
+  <div><label>Время изготовления</label><input id="madeTime" type="time" step="1"></div>
+  <div><label>Время окончания срока</label><input id="expiryTime" type="time" step="1"></div>
   <div><label>Срок хранения</label><input id="shelfLife" placeholder="Например, 72 часа"></div>
   <div><label>Упаковка</label><input id="packaging" placeholder="Например, газовая среда"></div>
   <div class="wide"><label>QR / штрихкод (номер или текст)</label><input id="codeValue" placeholder="Можно вставить результат сканирования"></div>
@@ -244,10 +244,7 @@ function chooseProductName(outputs){
 }
 function applyOCRText(data,preferredTitle){
  const lines=ocrLines(data),dates=classifyDateLines(lines);
- if(dates.made&&!$('made').value)$('made').value=dates.made.iso;
- if(dates.expiry&&!$('expiry').value)$('expiry').value=dates.expiry.iso;
- if(dates.made&&dates.made.time&&!$('madeTime').value)$('madeTime').value=dates.made.time;
- if(dates.expiry&&dates.expiry.time&&!$('expiryTime').value)$('expiryTime').value=dates.expiry.time;
+ // Dates and times are intentionally entered manually: unreliable OCR must never guess shelf-life data.
  const temp=extractTemperatureFromLines(lines);if(temp&&!$('temp').value)$('temp').value=temp;
  const shelf=extractShelfLifeFromLines(lines);if(shelf&&!$('shelfLife').value)$('shelfLife').value=shelf;
  const title=normalizeProductTitle(preferredTitle||extractProductNameFromLines(lines));if(title)$('name').value=title;
@@ -358,13 +355,7 @@ async function recognizeLabel(){
   const found=applyOCRText(combined,preferredTitle);
   // The final OCR pass is a tightly cropped numeric-only read of the printed date stamp.
   // Its first two valid date rows are manufacture date and best-before date.
-  const stampText=String(outputs[outputs.length-1]?.data?.text||'');
-  const stampDates=stampText.split(/\n+/).map(line=>toISODate(line)).filter(Boolean);
-  if(stampDates.length>=2){
-   $('made').value=stampDates[0];
-   $('expiry').value=stampDates[1];
-   found.made=true;found.expiry=true;
-  }
+  // No automatic date/time assignment. Staff confirm and enter these values from the original stamp.
   const missing=[];
   if(!$('name').value.trim())missing.push('название продукта');
   if(!$('made').value)missing.push('дату изготовления');
@@ -377,7 +368,7 @@ async function recognizeLabel(){
   const rawOCR=outputs.map((x,i)=>'Вариант '+(i+1)+': '+String(x.data.text||'').trim()).join(' | ').replace(/\s+/g,' ').slice(0,420);
   $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+
    (missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+
-   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Отдельное чтение штампа: '+dateOCRResults.map((x,i)=>'В'+(i+1)+' '+x.replace(/\\s+/g,' ').slice(0,90)).join(' | ')+' Обязательно сверьте каждое значение с оригинальной этикеткой.';
+   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Отдельное чтение штампа: '+dateOCRResults.map((x,i)=>'В'+(i+1)+' '+x.replace(/\\s+/g,' ').slice(0,90)).join(' | ')+' Даты и время внесите вручную по штампу. Обязательно сверьте каждое значение с оригинальной этикеткой.';
   console.log('MARS OCR combined text:',combined.text,'Variants:',outputs.length);
  }catch(err){
   $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';
