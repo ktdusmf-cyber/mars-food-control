@@ -58,6 +58,16 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
  <div class="grid">
   <div class="wide"><label for="productName">Наименование продукта *</label><input id="productName" list="knownProducts" placeholder="Введите название продукта"><datalist id="knownProducts"></datalist></div>
   <div class="wide"><label for="code">Штрихкод или содержимое QR-кода</label><input id="code" placeholder="Введите или отсканируйте внешним сканером"></div>
+  <div class="wide">
+   <label for="labelPhoto">Фото этикетки — распознать автоматически</label>
+   <input id="labelPhoto" type="file" accept="image/*" capture="environment">
+   <div class="muted">Сфотографируйте этикетку при хорошем освещении. Распознавание выполняется в браузере; данные обязательно проверьте перед сохранением.</div>
+   <div id="ocrStatus" class="status" role="status"></div>
+   <img id="labelPreview" alt="Предпросмотр этикетки" hidden style="max-width:100%;max-height:220px;border-radius:10px;margin-top:8px">
+   <label for="ocrText">Распознанный текст — можно исправить вручную</label>
+   <textarea id="ocrText" rows="4" placeholder="Здесь появится текст с этикетки" ></textarea>
+   <button type="button" class="secondary" id="recognizeLabel" onclick="recognizeLabelPhoto()">Распознать этикетку</button>
+  </div>
   <div><label for="madeDate">Дата изготовления</label><input id="madeDate" type="date"></div>
   <div><label for="madeTime">Время изготовления</label><input id="madeTime" type="time" step="1"></div>
   <div><label for="expiryDate">Годен до *</label><input id="expiryDate" type="date" required></div>
@@ -106,6 +116,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 'use strict';
 const SUPABASE_URL='https://oqmmyjppqdrwxlhppbub.supabase.co';
@@ -166,6 +177,51 @@ async function requireUser(){
  return data.user;
 }
 function focusFirst(){$('productName').focus();$('reception').scrollIntoView({behavior:'smooth',block:'start'})}
+let ocrWorker=null;
+function parseLabelText(raw){
+ const text=raw.replace(/\u00a0/g,' ').replace(/[—–]/g,'-');
+ const datePattern='(\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})';
+ const dateFrom=(re)=>{const m=text.match(new RegExp(re.source+'[^\\d]{0,24}'+datePattern,'i'));if(!m)return '';return normalizeOCRDate(m[m.length-1]);};
+ const made=dateFrom(/(?:изготовлен[оа]?|дата\\s*изготовления|произведен[оа]?|выработан[оа]?)/i);
+ const expiry=dateFrom(/(?:годен\\s*до|употребить\\s*до|срок\\s*годности\\s*до|реализовать\\s*до)/i);
+ const times=[...text.matchAll(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)(?:[:.]([0-5]\\d))?(?!\\d)/g)].map(m=>m[1].padStart(2,'0')+':'+m[2]+(m[3]?':'+m[3]:':00'));
+ const madeTime=(/(?:изготовлен[оа]?|дата\\s*изготовления|произведен[оа]?)[^\\n]{0,40}/i.exec(text)||[])[0]||'';
+ const expiryTime=(/(?:годен\\s*до|употребить\\s*до|срок\\s*годности)[^\\n]{0,40}/i.exec(text)||[])[0]||'';
+ const temp=(/(?:хранить|температура|t\\s*хранения)[^\\n]{0,24}([+-]?\\s*\\d{1,2}(?:[.,]\\d)?\\s*(?:°\\s*)?(?:c|с)?(?:\\s*(?:до|-)\\s*[+-]?\\s*\\d{1,2}(?:[.,]\\d)?\\s*°?\\s*[cс]?)?)/i.exec(text)||[])[1]||'';
+ const lines=text.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+ const product=lines.find(line=>line.length>=4&&line.length<=90&&!/\\d{1,2}[.\\/-]\\d{1,2}[.\\/-]\\d{2,4}|годен|изготов|хранить|температур|масса нетто|партия|штрихкод|состав|пищевая ценность/i.test(line));
+ return {made,expiry,madeTime:madeTime.match(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',expiryTime:expiryTime.match(/(?:^|\\D)([01]?\\d|2[0-3])[:.]([0-5]\\d)/)?.slice(1).map(x=>x.padStart(2,'0')).join(':')||'',temperature:temp.trim(),product:product||''};
+}
+function normalizeOCRDate(value){
+ if(/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return value;
+ const p=value.split(/[.\\/-]/);if(p.length!==3)return '';
+ let [d,m,y]=p;if(y.length===2)y=String(Number(y)>=70?1900+Number(y):2000+Number(y));
+ if(d.length===4)[y,m,d]=p;
+ const yy=Number(y),mm=Number(m),dd=Number(d);
+ if(yy<2000||yy>2100||mm<1||mm>12||dd<1||dd>31)return '';
+ return yy+'-'+String(mm).padStart(2,'0')+'-'+String(dd).padStart(2,'0');
+}
+async function recognizeLabelPhoto(){
+ const file=$('labelPhoto').files?.[0];if(!file){status('ocrStatus','Сначала выберите или сфотографируйте этикетку.');return;}
+ if(!window.Tesseract){status('ocrStatus','Модуль распознавания не загрузился. Проверьте интернет и обновите страницу.');return;}
+ const button=$('recognizeLabel');button.disabled=true;
+ const preview=$('labelPreview');preview.src=URL.createObjectURL(file);preview.hidden=false;
+ try{
+  status('ocrStatus','Подготавливаю распознавание русского и английского текста…');
+  ocrWorker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{if(m.status==='recognizing text')status('ocrStatus','Распознаю этикетку: '+Math.round((m.progress||0)*100)+'%');}});
+  const result=await ocrWorker.recognize(file);const recognized=result.data.text||'';$('ocrText').value=recognized;
+  const parsed=parseLabelText(recognized);let filled=[];
+  if(parsed.product&&!$('productName').value.trim()){$('productName').value=parsed.product;filled.push('название');}
+  if(parsed.made&&!$('madeDate').value){$('madeDate').value=parsed.made;filled.push('дата изготовления');}
+  if(parsed.madeTime&&!$('madeTime').value){$('madeTime').value=parsed.madeTime;filled.push('время изготовления');}
+  if(parsed.expiry&&!$('expiryDate').value){$('expiryDate').value=parsed.expiry;filled.push('срок годности');}
+  if(parsed.expiryTime&&!$('expiryTime').value){$('expiryTime').value=parsed.expiryTime;filled.push('время окончания');}
+  if(parsed.temperature&&!$('temperature').value){$('temperature').value=parsed.temperature;filled.push('температура');}
+  $('source').value='photo';
+  status('ocrStatus','Распознавание завершено. Заполнено: '+(filled.join(', ')||'поля автоматически не определены')+'. Обязательно проверьте каждое значение.');
+ }catch(e){status('ocrStatus','Не удалось распознать фото: '+(e.message||'ошибка распознавания'));}
+ finally{if(ocrWorker){await ocrWorker.terminate();ocrWorker=null;}button.disabled=false;}
+}
 async function saveBatch(){
  const user=await requireUser().catch(e=>{status('formStatus',e.message);return null});if(!user)return;
  const name=$('productName').value.trim(),expiry=$('expiryDate').value,qty=Number($('quantity').value);
