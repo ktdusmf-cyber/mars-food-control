@@ -104,23 +104,15 @@ render();
 </script>
 </body></html<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const KEY='mars_food_v2_local_batches', CFG='mars_food_v2_supabase_config';
+const KEY='mars_food_v2_local_batches';\nconst SUPABASE_URL='https://oqmmyjppqdrwxlhppbub.supabase.co';\nconst SUPABASE_KEY='sb_publishable_hp1kTYmsWYgtg87GsLW7Bg_negvx-Zg';
 const $=id=>document.getElementById(id);
 let batches=load(), db=null;
 function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch{return []}}
 function persist(){localStorage.setItem(KEY,JSON.stringify(batches));render()}
-function config(){try{return JSON.parse(localStorage.getItem(CFG)||'{}')}catch{return {}}}
 function initConnection(){
- const c=config();
- $('projectUrl').value=c.url||''; $('anonKey').value=c.key||'';
- if(c.url&&c.key&&window.supabase){db=window.supabase.createClient(c.url,c.key);checkSession()}
-}
-function saveConnection(){
- const url=$('projectUrl').value.trim(),key=$('anonKey').value.trim();
- if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!key){$('connectionStatus').textContent='Проверьте Project URL и publishable/anon key.';return}
- localStorage.setItem(CFG,JSON.stringify({url,key}));
- db=window.supabase.createClient(url,key);
- $('connectionStatus').textContent='Настройки сохранены на этом устройстве. Теперь войдите в рабочую учётную запись.';
+ if(!window.supabase){$('connectionStatus').textContent='Не загрузилась библиотека подключения. Обновите страницу.';return}
+ db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ checkSession();
 }
 async function checkSession(){
  if(!db)return;
@@ -133,7 +125,7 @@ async function signIn(){
  if(!email||!password){$('connectionStatus').textContent='Введите рабочую почту и пароль.';return}
  const {data,error}=await db.auth.signInWithPassword({email,password});
  $('connectionStatus').textContent=error?'Не удалось войти: '+error.message:'Вход выполнен: '+data.user.email;
- if(!error)await loadCloudBatches();
+ if(!error){await loadCloudBatches();$('authPassword').value='';}
 }
 async function signOut(){
  if(!db)return;
