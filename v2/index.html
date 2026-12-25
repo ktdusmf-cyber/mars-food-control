@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#153d35">
+<title>MARS AI Food Control — Новая версия</title>
+<style>
+:root{--bg:#f3f6f4;--card:#fff;--ink:#172b25;--muted:#6b7b74;--line:#dfe8e2;--green:#176b4b;--red:#b42318;--amber:#9a6700}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:#153d35;color:#fff;padding:22px max(16px,calc((100% - 1040px)/2))}header small{letter-spacing:.16em;opacity:.8}header h1{font-size:23px;margin:5px 0}header p{margin:0;color:#d4e5dc;font-size:13px}
+main{max-width:1040px;margin:auto;padding:16px}.top{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}.top button{flex:1}
+button{border:0;border-radius:11px;padding:12px 15px;font:600 14px system-ui;cursor:pointer;background:var(--green);color:white}button.secondary{background:#e5eee8;color:#174b37}button.ghost{background:white;color:var(--muted);border:1px solid var(--line)}
+.layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:14px}.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+h2{font-size:18px;margin:0 0 12px}.muted{color:var(--muted);font-size:12px}
+label{display:block;color:var(--muted);font-size:12px;margin:10px 0 5px}
+input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-radius:10px;background:#fff;color:var(--ink);font:15px system-ui}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wide{grid-column:1/-1}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.actions button{flex:1}
+.notice{padding:11px 12px;border-radius:11px;background:#fff7e2;color:#765500;font-size:12px;margin-top:12px}
+.entry{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}.entry strong{display:block}.entry small{color:var(--muted)}
+.tag{display:inline-block;font-size:11px;padding:4px 8px;border-radius:20px;background:#e5eee8;color:#176b4b;margin-top:6px}
+.empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+.status{font-size:12px;margin-top:10px;color:var(--muted);min-height:18px}
+@media(max-width:720px){.layout{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.wide{grid-column:auto}header h1{font-size:20px}}
+</style>
+</head>
+<body>
+<header><small>MARS AI · FOOD CONTROL</small><h1>Приёмка продуктов</h1><p>Новая версия · рабочий прототип экрана</p></header>
+<main>
+<div class="top">
+ <button onclick="focusFirst()">＋ Новая партия</button>
+ <button class="secondary" onclick="exportData()">Выгрузить резервную копию</button>
+ <button class="ghost" onclick="document.getElementById('importFile').click()">Восстановить копию</button>
+ <input id="importFile" type="file" accept="application/json" hidden>
+</div>
+<div class="layout">
+<section class="panel" id="reception">
+ <h2>Данные поступления</h2>
+ <div class="grid">
+  <div><label for="docNumber">Номер накладной</label><input id="docNumber" placeholder="Например, 125"></div>
+  <div><label for="docDate">Дата накладной</label><input id="docDate" type="date"></div>
+  <div class="wide"><label for="supplier">Поставщик</label><input id="supplier" placeholder="Название поставщика"></div>
+ </div>
+ <h2 style="margin-top:22px">Карточка партии</h2>
+ <div class="grid">
+  <div class="wide"><label for="productName">Наименование продукта *</label><input id="productName" list="knownProducts" placeholder="Введите название продукта"><datalist id="knownProducts"></datalist></div>
+  <div class="wide"><label for="code">Штрихкод или содержимое QR-кода</label><input id="code" placeholder="Введите или отсканируйте внешним сканером"></div>
+  <div><label for="madeDate">Дата изготовления</label><input id="madeDate" type="date"></div>
+  <div><label for="madeTime">Время изготовления</label><input id="madeTime" type="time" step="1"></div>
+  <div><label for="expiryDate">Годен до *</label><input id="expiryDate" type="date" required></div>
+  <div><label for="expiryTime">Время окончания срока</label><input id="expiryTime" type="time" step="1"></div>
+  <div><label for="temperature">Температура хранения</label><input id="temperature" placeholder="Например, +2…+6 °C"></div>
+  <div><label for="quantity">Количество *</label><input id="quantity" type="number" min="0.001" step="0.001" placeholder="Например, 12"></div>
+  <div><label for="unit">Единица измерения</label><select id="unit"><option>шт.</option><option>кг</option><option>г</option><option>л</option><option>упаковок</option><option>коробок</option></select></div>
+  <div><label for="source">Способ внесения</label><select id="source"><option value="manual">Ручной ввод</option><option value="barcode">Штрихкод / QR</option><option value="photo">Фото этикетки (проверено вручную)</option></select></div>
+  <div class="wide"><label for="note">Примечание</label><textarea id="note" rows="2" placeholder="Дополнительная информация"></textarea></div>
+ </div>
+ <div class="actions"><button onclick="saveBatch()">Сохранить партию</button><button class="secondary" onclick="resetForm()">Очистить форму</button></div>
+ <div class="notice">Это пока локальный прототип экрана: записи сохраняются только в этом браузере. Общая синхронизация между устройствами появится после подключения защищённой облачной базы. Не используйте эту тестовую страницу как единственный журнал учёта.</div>
+ <div id="formStatus" class="status" role="status"></div>
+</section>
+<aside>
+ <section class="panel">
+  <h2>Поступившие партии</h2>
+  <div class="muted">Записи этого браузера</div>
+  <div id="batchList" style="margin-top:10px"></div>
+ </section>
+ <section class="panel">
+  <h2>Следующие функции</h2>
+  <div class="entry"><strong>Сканирование камерой</strong><small>Считывание поддерживаемых штрихкодов и QR, с проверкой результата.</small></div>
+  <div class="entry"><strong>Распознавание этикетки</strong><small>Подсказка по названию, датам, времени и температуре. Даты подтверждаются человеком.</small></div>
+  <div class="entry"><strong>Общая база и напоминания</strong><small>Синхронизация телефона и компьютера, уведомления ответственному за кухню и менеджеру.</small></div>
+ </section>
+</aside>
+</div>
+</main>
+<script>
+const KEY='mars_food_v2_local_batches';
+const $=id=>document.getElementById(id);
+let batches=load();
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch{return []}}
+function persist(){localStorage.setItem(KEY,JSON.stringify(batches));render()}
+function focusFirst(){$('productName').focus();$('reception').scrollIntoView({behavior:'smooth',block:'start'})}
+function saveBatch(){
+ const name=$('productName').value.trim(),expiry=$('expiryDate').value,qty=Number($('quantity').value);
+ if(!name||!expiry||!qty||qty<=0){$('formStatus').textContent='Заполните название, дату «Годен до» и положительное количество.';return}
+ if($('madeDate').value&&expiry<$('madeDate').value){$('formStatus').textContent='Проверьте даты: срок годности не может быть раньше даты изготовления.';return}
+ const batch={id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),docNumber:$('docNumber').value.trim(),docDate:$('docDate').value,supplier:$('supplier').value.trim(),name,code:$('code').value.trim(),madeDate:$('madeDate').value,madeTime:$('madeTime').value,expiryDate:expiry,expiryTime:$('expiryTime').value,temperature:$('temperature').value.trim(),quantity:qty,unit:$('unit').value,source:$('source').value,note:$('note').value.trim(),createdAt:new Date().toISOString()};
+ batches.unshift(batch);persist();$('formStatus').textContent='Партия сохранена в локальном тестовом журнале. Общая синхронизация ещё не подключена.';resetFieldsOnly();
+}
+function resetFieldsOnly(){['productName','code','madeDate','madeTime','expiryDate','expiryTime','temperature','quantity','note'].forEach(id=>$(id).value='');$('source').value='manual'}
+function resetForm(){resetFieldsOnly();$('formStatus').textContent='Поля партии очищены.'}
+function render(){
+ const list=$('batchList');list.innerHTML='';
+ const names=[...new Set(batches.map(x=>x.name))];$('knownProducts').innerHTML=names.map(n=>'<option value="'+escapeHTML(n)+'"></option>').join('');
+ if(!batches.length){list.innerHTML='<div class="empty">Пока нет записей. Добавьте первую партию.</div>';return}
+ batches.forEach(b=>{const el=document.createElement('article');el.className='entry';const title=document.createElement('strong');title.textContent=b.name;const info=document.createElement('small');info.textContent='Годен до: '+b.expiryDate+(b.expiryTime?' '+b.expiryTime:'')+' · '+b.quantity+' '+b.unit+(b.temperature?' · '+b.temperature:'');const meta=document.createElement('div');meta.className='muted';meta.textContent=(b.docNumber?'Накладная № '+b.docNumber+' · ':'')+(b.supplier||'Поставщик не указан');const tag=document.createElement('span');tag.className='tag';tag.textContent='Сохранено локально';el.append(title,info,meta,tag);list.append(el)})
+}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function exportData(){const blob=new Blob([JSON.stringify({format:'mars-food-v2-backup',version:1,exportedAt:new Date().toISOString(),batches},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='mars-food-v2-backup.json';a.click();URL.revokeObjectURL(url)}
+$('importFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text());if(data.format!=='mars-food-v2-backup'||!Array.isArray(data.batches))throw new Error('Неверный формат резервной копии');if(!confirm('Заменить локальные тестовые записи данными из копии?'))return;batches=data.batches;persist();$('formStatus').textContent='Резервная копия восстановлена.'}catch(err){$('formStatus').textContent='Не удалось восстановить копию: '+err.message}finally{e.target.value=''}});
+render();
+</script>
+</body></html>
