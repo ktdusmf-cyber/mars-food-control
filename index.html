@@ -142,7 +142,18 @@ function extractShelfLifeFromLines(lines){
  for(const entry of lines){const m=entry.text.toLowerCase().replace(/ё/g,'е').match(rx);if(m)hits.push(Number(m[1])+' '+(/^(?:ч|час)/i.test(m[2])?'часов':'суток'))}
  const unique=[...new Set(hits)];return unique.length===1?unique[0]:'';
 }
-function normalizeProductTitle(value){return cleanProductTitleFragment(value)}
+function normalizeProductTitle(value){
+ let s=cleanProductTitleFragment(value);
+ // Conservative correction of frequent Russian food-label OCR errors.
+ const corrections={'журиное':'Куриное'};
+ s=s.split(/\s+/).map(word=>corrections[word.toLowerCase().replace(/ё/g,'е')]||word).join(' ');
+ // Restore short conjunctions/prepositions commonly lost on narrow labels.
+ s=s.replace(/\bгриль\s+(соте)\b/ig,'гриль с $1');
+ s=s.replace(/\bзакуска\s+(ростбифом)\b/ig,'Закуска с $1');
+ s=s.replace(/\bростбифом\s+(сливочным)\b/ig,'ростбифом и $1');
+ s=s.replace(/\bперца\s+(миксом)\b/ig,'перца и $1');
+ return s.replace(/\s+/g,' ').trim();
+}
 function cleanProductTitleFragment(value){
  let s=String(value||'').replace(/[^\p{Script=Cyrillic}0-9%.,+() -]/gu,' ').replace(/[|]+/g,' ').replace(/\s+/g,' ').trim();
  const tokens=s.split(/\s+/).filter(Boolean);
