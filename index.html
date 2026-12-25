@@ -290,6 +290,21 @@ async function prepareOCRImages(file){
  dateCtx.drawImage(base,dx,dy,Math.min(dw,w-dx),Math.min(dh,h-dy),0,0,dateCrop.width,dateCrop.height);
  dateCtx.filter='none';
  crops.push(dateCrop);
+ // Binary threshold variants improve dot-matrix date stamps on glossy cartons.
+ for(const threshold of [105,135,165]){
+  const variant=document.createElement('canvas');
+  variant.width=dateCrop.width;variant.height=dateCrop.height;
+  const vc=variant.getContext('2d',{willReadFrequently:true});
+  vc.drawImage(dateCrop,0,0);
+  const pixels=vc.getImageData(0,0,variant.width,variant.height);
+  for(let p=0;p<pixels.data.length;p+=4){
+   const gray=(pixels.data[p]*0.299+pixels.data[p+1]*0.587+pixels.data[p+2]*0.114);
+   const value=gray<threshold?0:255;
+   pixels.data[p]=pixels.data[p+1]=pixels.data[p+2]=value;
+  }
+  vc.putImageData(pixels,0,0);
+  crops.push(variant);
+ }
  return crops;
 }
 function mergeOCRResults(outputs){
@@ -320,18 +335,19 @@ async function recognizeLabel(){
    else if(m.status==='loading language traineddata')$('ocrStatus').textContent='Загружаю языковой пакет…';
   }});
   const outputs=[];
-  let dateOCRResult='';
+  const dateOCRResults=[];
   for(let i=0;i<images.length;i++){
    await worker.setParameters(i===images.length-1
     ? {preserve_interword_spaces:'1',tessedit_pageseg_mode:'6',tessedit_char_whitelist:'0123456789./-:'}
     : {preserve_interword_spaces:'1',tessedit_pageseg_mode:i===0?'6':(i===images.length-2?'7':'11')});
    const result=await worker.recognize(images[i]);
-   if(i===images.length-1)dateOCRResult=String(result.data.text||'');
+   if(i>=images.length-4)dateOCRResults.push(String(result.data.text||''));
    if(result.data.text&&result.data.text.trim())outputs.push({data:result.data,score:scoreOCRResult(result.data)});
    $('ocrStatus').textContent='Обработано вариантов снимка: '+(i+1)+' из '+images.length;
   }
   if(!outputs.length)throw new Error('Пустой результат OCR');
   const combined=mergeOCRResults(outputs);
+  const dateOCRResult=dateOCRResults.join('\n');
   const stampedDates=extractStampedDates(dateOCRResult);
   if(stampedDates.length>=2){
    combined.lines=combined.lines.filter(line=>!lineDate(line.text));
@@ -361,7 +377,7 @@ async function recognizeLabel(){
   const rawOCR=outputs.map((x,i)=>'Вариант '+(i+1)+': '+String(x.data.text||'').trim()).join(' | ').replace(/\s+/g,' ').slice(0,420);
   $('ocrStatus').textContent=(filled.length?'Предварительно распознано: '+filled.join(', ')+'. ':'Не удалось надёжно распознать поля. ')+
    (missing.length?'Проверьте вручную: '+missing.join(', ')+'. ':'')+
-   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Отдельное чтение штампа: '+dateOCRResult.replace(/\\s+/g,' ').slice(0,180)+' Обязательно сверьте каждое значение с оригинальной этикеткой.';
+   'Совпавших строк в вариантах: '+repeated+'. OCR прочитал: '+rawOCR+' Отдельное чтение штампа: '+dateOCRResults.map((x,i)=>'В'+(i+1)+' '+x.replace(/\\s+/g,' ').slice(0,90)).join(' | ')+' Обязательно сверьте каждое значение с оригинальной этикеткой.';
   console.log('MARS OCR combined text:',combined.text,'Variants:',outputs.length);
  }catch(err){
   $('ocrStatus').textContent='Не удалось распознать фото. Снимите этикетку крупно, ровно, без бликов и с фокусом на маркировке.';
