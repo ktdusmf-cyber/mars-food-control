@@ -27,7 +27,17 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
 </head>
 <body>
 <header><small>MARS AI · FOOD CONTROL</small><h1>Приёмка продуктов</h1><p>Новая версия · рабочий прототип экрана</p></header>
-<main>
+<main>\n<section class="panel" id="account">
+ <h2>Доступ к общей базе</h2>
+ <p class="muted">Вход по учётной записи, созданной администратором в Supabase.</p>
+ <div class="grid">
+  <div><label for="authEmail">Рабочая почта</label><input id="authEmail" type="email" autocomplete="username"></div>
+  <div><label for="authPassword">Пароль</label><input id="authPassword" type="password" autocomplete="current-password"></div>
+ </div>
+ <div class="actions"><button onclick="signIn()">Войти в систему</button><button class="secondary" onclick="signOut()">Выйти</button></div>
+ <div id="connectionStatus" class="status" role="status">Подключаем облачную базу…</div>
+</section>
+
 <div class="top">
  <button onclick="focusFirst()">＋ Новая партия</button>
  <button class="secondary" onclick="exportData()">Выгрузить резервную копию</button>
