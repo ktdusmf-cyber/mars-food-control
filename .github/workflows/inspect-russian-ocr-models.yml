@@ -1,0 +1,39 @@
+name: Inspect Russian OCR models
+
+on:
+  push:
+    branches:
+      - feature/russian-ocr-engine
+    paths:
+      - .github/workflows/inspect-russian-ocr-models.yml
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install inspection tools
+        run: python -m pip install --quiet onnx
+      - name: Download PP-OCRv5 models and dictionary
+        run: |
+          mkdir -p /tmp/ocr-models
+          curl -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/det/ch_PP-OCRv5_det_mobile.onnx' -o /tmp/ocr-models/det.onnx
+          curl -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/rec/cyrillic_PP-OCRv5_rec_mobile.onnx' -o /tmp/ocr-models/rec.onnx
+          curl -fL 'https://raw.githubusercontent.com/403323726/PP-OCRv5/master/dict/ppocrv5_cyrillic_dict.txt' -o /tmp/ocr-models/dict.txt
+          sha256sum /tmp/ocr-models/*
+      - name: Inspect ONNX input and output contracts
+        run: |
+          python - <<'PY'
+          import onnx
+          for name in ("det", "rec"):
+              path = f"/tmp/ocr-models/{name}.onnx"
+              model = onnx.load(path, load_external_data=False)
+              print(f"\\n=== {name.upper()} MODEL ===")
+              for item in model.graph.input:
+                  dims = [d.dim_value if d.dim_value else (d.dim_param or "?") for d in item.type.tensor_type.shape.dim]
+                  print("INPUT", item.name, dims)
+              for item in model.graph.output:
+                  dims = [d.dim_value if d.dim_value else (d.dim_param or "?") for d in item.type.tensor_type.shape.dim]
+                  print("OUTPUT", item.name, dims)
+          print("\\nCYRILLIC DICTIONARY LINES:", sum(1 for _ in open("/tmp/ocr-models/dict.txt", encoding="utf-8")))
+          PY
