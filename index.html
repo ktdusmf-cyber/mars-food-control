@@ -119,10 +119,24 @@ function lineDate(line){
 }
 function uniqueDateRecord(list){const values=[...new Map(list.map(x=>[x.iso+' '+x.time,x])).values()];return values.length===1?values[0]:null}
 function classifyDateLines(lines){
- const made=[],expiry=[],madeRx=/(изготовлен|произведен|выработан|дата\s*изг|дата\s*произв|упакован|дата\s*упак)/i,expiryRx=/(годен\s*до|годн\s*до|употребить\s*до|использовать\s*до|реализовать\s*до|срок\s*годности|дата\s*оконч)/i;
- lines.forEach((entry,i)=>{const near=[entry,lines[i+1],lines[i-1]].filter(Boolean);
-  if(madeRx.test(entry.text))for(const c of near){const d=lineDate(c.text);if(d){made.push({...d,confidence:Math.max(entry.confidence,c.confidence)});break}}
-  if(expiryRx.test(entry.text))for(const c of near){const d=lineDate(c.text);if(d){expiry.push({...d,confidence:Math.max(entry.confidence,c.confidence)});break}}
+ const made=[],expiry=[];
+ const madeRx=/(изготовлен|произведен|выработан|дата\s*изг|дата\s*произв|дата\s*выраб|упакован|дата\s*упак|выработка)/i;
+ const expiryRx=/(годен\s*до|годн\s*до|употребить\s*до|использовать\s*до|реализовать\s*до|срок\s*годности|дата\s*оконч)/i;
+ lines.forEach((entry,i)=>{
+  const label=entry.text;
+  const type=madeRx.test(label)?'made':expiryRx.test(label)?'expiry':'';
+  if(!type)return;
+  // Search the label itself and up to two neighboring OCR lines.
+  const indexes=[i,i+1,i-1,i+2,i-2].filter(n=>n>=0&&n<lines.length);
+  for(const n of indexes){
+   const candidate=lines[n],d=lineDate(candidate.text);
+   if(!d)continue;
+   // Do not accept another labeled date as the value for this label.
+   if(n!==i&&(madeRx.test(candidate.text)||expiryRx.test(candidate.text)))continue;
+   const record={...d,confidence:Math.max(Number(entry.confidence)||0,Number(candidate.confidence)||0)};
+   (type==='made'?made:expiry).push(record);
+   break;
+  }
  });
  return {made:uniqueDateRecord(made),expiry:uniqueDateRecord(expiry)};
 }
