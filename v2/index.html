@@ -61,7 +61,7 @@ input,select,textarea{width:100%;padding:11px;border:1px solid #cbd8d0;border-ra
   <div class="wide">
    <label for="labelPhoto">Фото этикетки — распознать автоматически</label>
    <input id="labelPhoto" type="file" accept="image/*" capture="environment">
-   <div class="muted">Сфотографируйте этикетку при хорошем освещении. Распознавание выполняется в браузере; данные обязательно проверьте перед сохранением.</div>
+   <div class="muted">Поднесите этикетку ближе, держите телефон ровно, заполните кадр самой этикеткой и избегайте бликов. Распознавание выполняется в браузере; данные обязательно проверьте перед сохранением.</div>
    <div id="ocrStatus" class="status" role="status"></div>
    <img id="labelPreview" alt="Предпросмотр этикетки" hidden style="max-width:100%;max-height:220px;border-radius:10px;margin-top:8px">
    <label for="ocrText">Распознанный текст — можно исправить вручную</label>
@@ -201,15 +201,42 @@ function normalizeOCRDate(value){
  if(yy<2000||yy>2100||mm<1||mm>12||dd<1||dd>31)return '';
  return yy+'-'+String(mm).padStart(2,'0')+'-'+String(dd).padStart(2,'0');
 }
+function prepareLabelImage(file){
+ return new Promise((resolve,reject)=>{
+  const image=new Image(),url=URL.createObjectURL(file);
+  image.onload=()=>{
+   try{
+    const scale=Math.min(3,Math.max(1.5,2200/Math.max(image.naturalWidth,image.naturalHeight)));
+    const canvas=document.createElement('canvas');canvas.width=Math.round(image.naturalWidth*scale);canvas.height=Math.round(image.naturalHeight*scale);
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const frame=ctx.getImageData(0,0,canvas.width,canvas.height),pixels=frame.data;
+    let sum=0,count=0;
+    for(let i=0;i<pixels.length;i+=4){const y=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];sum+=y;count++;}
+    const average=sum/count,contrast=1.35;
+    for(let i=0;i<pixels.length;i+=4){
+     let y=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2];
+     y=Math.max(0,Math.min(255,(y-average)*contrast+average+8));
+     pixels[i]=pixels[i+1]=pixels[i+2]=y;
+    }
+    ctx.putImageData(frame,0,0);canvas.toBlob(blob=>{URL.revokeObjectURL(url);blob?resolve(blob):reject(new Error('Не удалось подготовить изображение'));},'image/png');
+   }catch(e){URL.revokeObjectURL(url);reject(e);}
+  };
+  image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Не удалось открыть фотографию'));};
+  image.src=url;
+ });
+}
 async function recognizeLabelPhoto(){
  const file=$('labelPhoto').files?.[0];if(!file){status('ocrStatus','Сначала выберите или сфотографируйте этикетку.');return;}
  if(!window.Tesseract){status('ocrStatus','Модуль распознавания не загрузился. Проверьте интернет и обновите страницу.');return;}
  const button=$('recognizeLabel');button.disabled=true;
- const preview=$('labelPreview');preview.src=URL.createObjectURL(file);preview.hidden=false;
+ const preview=$('labelPreview');if(preview.dataset.url)URL.revokeObjectURL(preview.dataset.url);preview.dataset.url=URL.createObjectURL(file);preview.src=preview.dataset.url;preview.hidden=false;
  try{
-  status('ocrStatus','Подготавливаю распознавание русского и английского текста…');
+  status('ocrStatus','Улучшаю резкость и контраст фотографии…');
+  const prepared=await prepareLabelImage(file);
+  status('ocrStatus','Загружаю русско-английский модуль распознавания…');
   ocrWorker=await Tesseract.createWorker('rus+eng',1,{logger:m=>{if(m.status==='recognizing text')status('ocrStatus','Распознаю этикетку: '+Math.round((m.progress||0)*100)+'%');}});
-  const result=await ocrWorker.recognize(file);const recognized=result.data.text||'';$('ocrText').value=recognized;
+  await ocrWorker.setParameters({preserve_interword_spaces:'1',user_defined_dpi:'300'});
+  const result=await ocrWorker.recognize(prepared);const recognized=result.data.text||'';$('ocrText').value=recognized;
   const parsed=parseLabelText(recognized);let filled=[];
   if(parsed.product&&!$('productName').value.trim()){$('productName').value=parsed.product;filled.push('название');}
   if(parsed.made&&!$('madeDate').value){$('madeDate').value=parsed.made;filled.push('дата изготовления');}
@@ -218,7 +245,8 @@ async function recognizeLabelPhoto(){
   if(parsed.expiryTime&&!$('expiryTime').value){$('expiryTime').value=parsed.expiryTime;filled.push('время окончания');}
   if(parsed.temperature&&!$('temperature').value){$('temperature').value=parsed.temperature;filled.push('температура');}
   $('source').value='photo';
-  status('ocrStatus','Распознавание завершено. Заполнено: '+(filled.join(', ')||'поля автоматически не определены')+'. Обязательно проверьте каждое значение.');
+  const confidence=Math.round(result.data.confidence||0);
+  status('ocrStatus','Распознавание завершено (оценка качества '+confidence+'%). Заполнено: '+(filled.join(', ')||'поля автоматически не определены')+'. Проверьте каждое значение. Если текст плохой — сфотографируйте этикетку ближе, ровно и без бликов.');
  }catch(e){status('ocrStatus','Не удалось распознать фото: '+(e.message||'ошибка распознавания'));}
  finally{if(ocrWorker){await ocrWorker.terminate();ocrWorker=null;}button.disabled=false;}
 }
